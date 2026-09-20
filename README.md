@@ -1,3 +1,5 @@
+
+
 # react-compat-check
 
 A CLI tool to analyze React project dependencies and determine compatibility with a target React version.
@@ -155,7 +157,7 @@ The following changes will be made:
   Companion packages:
     final-form 4.20.0 → ^4.21.0
 
-? Proceed with changes? (Y/n)
+? Proceed with upgrade? (Y/n)
 ```
 
 ## Exit Codes
