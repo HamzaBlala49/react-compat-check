@@ -13,6 +13,7 @@ import type {
   DependencyAnalysis,
   FixMode,
   RequiredUpgrade,
+  NewPeerDependency,
   DependencyType,
   PackageJson,
 } from '../types/index.js';
@@ -88,6 +89,51 @@ export function collectCompanionUpgrades(
   }
 
   return mergeRequiredUpgrades(companionUpgrades);
+}
+
+/**
+ * Collect new peer dependencies required by the selected upgrade targets.
+ * These are reported but not installed automatically.
+ */
+export function collectNewPeerDependencies(
+  selections: UpgradeSelection[],
+  allDeps: DependencyAnalysis[]
+): NewPeerDependency[] {
+  const merged = new Map<string, NewPeerDependency>();
+
+  for (const selection of selections) {
+    if (selection.action === 'skip') {
+      continue;
+    }
+
+    const dep = allDeps.find(item => item.name === selection.packageName);
+    if (!dep) {
+      continue;
+    }
+
+    const peers =
+      selection.action === 'nearest-compatible'
+        ? (dep.newPeerDependenciesForNearest ?? [])
+        : (dep.newPeerDependenciesForLatestCompatible ?? []);
+
+    for (const peer of peers) {
+      const existing = merged.get(peer.name);
+
+      if (!existing) {
+        merged.set(peer.name, {
+          ...peer,
+          requiredBy: [...(peer.requiredBy ?? [])],
+        });
+        continue;
+      }
+
+      existing.requiredBy = Array.from(
+        new Set([...(existing.requiredBy ?? []), ...(peer.requiredBy ?? [])])
+      );
+    }
+  }
+
+  return Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export interface UpdatePackageJsonResult {

@@ -9,7 +9,7 @@ export interface ManualReviewItem {
 }
 
 function getManualReviewReasons(dep: DependencyAnalysis, targetReactVersion: string): string[] {
-  if (dep.status !== 'incompatible') {
+  if (dep.status !== 'incompatible' || dep.kind === 'types') {
     return [];
   }
 

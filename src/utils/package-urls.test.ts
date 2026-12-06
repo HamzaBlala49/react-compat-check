@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { getNpmPackageUrl, getPackageDocsUrl, normalizeRepositoryUrl } from './package-urls.js';
+import {
+  getNpmPackageUrl,
+  getNpmVersionUrl,
+  getPackageDocsUrl,
+  normalizeRepositoryUrl,
+} from './package-urls.js';
 import type { DependencyAnalysis } from '../types/index.js';
 
 describe('normalizeRepositoryUrl', () => {
@@ -31,13 +36,16 @@ describe('package URLs', () => {
     repositoryUrl: null,
   } as DependencyAnalysis;
 
-  it('builds encoded npm URLs', () => {
-    expect(getNpmPackageUrl('@scope/pkg')).toBe('https://www.npmjs.com/package/%40scope%2Fpkg');
+  it('builds readable npm URLs', () => {
+    expect(getNpmPackageUrl('@scope/pkg')).toBe('https://www.npmjs.com/package/@scope/pkg');
+    expect(getNpmVersionUrl('@scope/pkg', '1.2.3')).toBe(
+      'https://www.npmjs.com/package/@scope/pkg/v/1.2.3'
+    );
   });
 
   it('falls back to the npm readme page', () => {
     expect(getPackageDocsUrl(dep)).toBe(
-      'https://www.npmjs.com/package/%40scope%2Fpkg?activeTab=readme'
+      'https://www.npmjs.com/package/@scope/pkg?activeTab=readme'
     );
   });
 

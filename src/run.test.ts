@@ -16,6 +16,7 @@ vi.mock('./utils/registry.js', () => ({ resolveReactVersion: vi.fn() }));
 vi.mock('./utils/upgrader.js', () => ({
   applyFixMode: vi.fn(),
   applyUpgrades: vi.fn(),
+  collectNewPeerDependencies: vi.fn(() => []),
 }));
 vi.mock('./utils/prompts.js', () => ({
   promptReactVersion: vi.fn(),
@@ -77,6 +78,9 @@ const baseOptions: CLIOptions = {
   refresh: false,
   compact: false,
   aiPrompt: true,
+  strict: false,
+  includePrerelease: false,
+  engineCheck: false,
   projectPath: process.cwd(),
 };
 
@@ -138,6 +142,18 @@ describe('run', () => {
     );
 
     await expect(run(baseOptions)).resolves.toBe(ExitCode.SUCCESS);
+  });
+
+  it('fails in strict mode when warnings or unknown checks remain', async () => {
+    vi.mocked(analyzeProject).mockResolvedValue(
+      makeResult({
+        dependencies: [makeDependency({ status: 'compatible' })],
+        hasUnknown: true,
+        warnings: [{ packageName: 'broken-pkg', message: 'HTTP 500' }],
+      })
+    );
+
+    await expect(run({ ...baseOptions, strict: true })).resolves.toBe(ExitCode.INCOMPATIBLE);
   });
 
   it('returns the incompatible exit code in non-interactive report mode', async () => {

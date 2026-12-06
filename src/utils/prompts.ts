@@ -1,6 +1,6 @@
 import chalk from 'chalk';
 import { fetchReactVersions, getMajorReactVersions } from './registry.js';
-import { collectCompanionUpgrades } from './upgrader.js';
+import { collectCompanionUpgrades, collectNewPeerDependencies } from './upgrader.js';
 import type {
   DependencyAnalysis,
   RegistryOptions,
@@ -21,14 +21,15 @@ async function getInquirer(): Promise<typeof import('inquirer').default> {
  */
 export async function promptReactVersion(
   currentReactRange?: string | null,
-  registryOptions: RegistryOptions = {}
+  registryOptions: RegistryOptions = {},
+  includePrerelease: boolean = false
 ): Promise<string> {
   const inquirer = await getInquirer();
   const majorVersions = await getMajorReactVersions(registryOptions);
   const allVersions = await fetchReactVersions(registryOptions);
   const currentMajor = currentReactRange?.match(/(\d+)/)?.[1];
 
-  const choices = [
+  const choices: Array<{ name: string; value: string }> = [
     ...majorVersions.slice(0, 5).map(version => ({
       name: `React ${version} (latest ${version.split('.')[0]}.x)${
         currentMajor === version.split('.')[0] ? chalk.dim(' · current major') : ''
@@ -36,10 +37,19 @@ export async function promptReactVersion(
       value: version,
     })),
     {
-      name: 'See all versions...',
+      name: includePrerelease
+        ? 'See all versions (including prereleases)...'
+        : 'See all stable versions...',
       value: '__all__',
     },
   ];
+
+  if (!includePrerelease) {
+    choices.push({
+      name: chalk.yellow('Show prerelease versions...'),
+      value: '__pre__',
+    });
+  }
 
   const { version } = await inquirer.prompt<{ version: string }>([
     {
@@ -51,20 +61,25 @@ export async function promptReactVersion(
     },
   ]);
 
-  if (version !== '__all__') {
+  if (version !== '__all__' && version !== '__pre__') {
     return version;
   }
 
-  const stableVersions = allVersions.filter(v => !v.includes('-'));
+  const showPrerelease = includePrerelease || version === '__pre__';
+  const versions = showPrerelease
+    ? allVersions
+    : allVersions.filter(candidate => !candidate.includes('-'));
 
   const { selectedVersion } = await inquirer.prompt<{ selectedVersion: string }>([
     {
       type: 'list',
       name: 'selectedVersion',
-      message: 'Select React version:',
-      choices: stableVersions.slice(0, 50).map(v => ({
-        name: v,
-        value: v,
+      message: showPrerelease
+        ? 'Select React version (prereleases are not recommended):'
+        : 'Select React version:',
+      choices: versions.slice(0, 100).map(candidate => ({
+        name: candidate,
+        value: candidate,
       })),
       pageSize: 15,
     },
@@ -249,6 +264,22 @@ export async function confirmUpgrade(
         `    ${chalk.magenta(companion.name)} ${chalk.dim(
           companion.currentVersion + ' →'
         )} ${chalk.yellow(companion.requiredVersion)}${requiredBy}`
+      );
+    }
+  }
+
+  const newPeers = collectNewPeerDependencies(selections, allDeps);
+
+  if (newPeers.length > 0) {
+    console.log();
+    console.log(chalk.dim('  New peer dependencies (not installed automatically):'));
+
+    for (const peer of newPeers) {
+      const requiredBy = peer.requiredBy?.length
+        ? chalk.dim(` (required by ${peer.requiredBy.join(', ')})`)
+        : '';
+      console.log(
+        `    ${chalk.cyan(peer.name)} ${chalk.yellow(peer.requiredVersion)}${requiredBy}`
       );
     }
   }

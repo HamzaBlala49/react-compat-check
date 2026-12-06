@@ -2,7 +2,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, describe, it, expect, vi } from 'vitest';
-import { applyFixMode, collectCompanionUpgrades, updatePackageJson } from './upgrader.js';
+import {
+  applyFixMode,
+  collectCompanionUpgrades,
+  collectNewPeerDependencies,
+  updatePackageJson,
+} from './upgrader.js';
 import type { DependencyAnalysis } from '../types/index.js';
 
 const tempDirectories: string[] = [];
@@ -236,6 +241,88 @@ describe('collectCompanionUpgrades', () => {
 
     expect(companions).toHaveLength(1);
     expect(companions[0].requiredBy).toEqual(['react-final-form', 'react-final-form-arrays']);
+  });
+});
+
+describe('collectNewPeerDependencies', () => {
+  it('collects and deduplicates new peers for nearest upgrades', () => {
+    const deps = [
+      makeDependency({
+        name: 'react-widget-a',
+        nearestCompatibleVersion: '2.0.0',
+        newPeerDependenciesForNearest: [
+          {
+            name: 'react-intl',
+            requiredVersion: '^7.0.0',
+            requiredBy: ['react-widget-a'],
+          },
+        ],
+      }),
+      makeDependency({
+        name: 'react-widget-b',
+        nearestCompatibleVersion: '3.0.0',
+        newPeerDependenciesForNearest: [
+          {
+            name: 'react-intl',
+            requiredVersion: '^7.0.0',
+            requiredBy: ['react-widget-b'],
+          },
+        ],
+      }),
+    ];
+
+    const peers = collectNewPeerDependencies(
+      [
+        {
+          packageName: 'react-widget-a',
+          action: 'nearest-compatible',
+          targetVersion: '2.0.0',
+        },
+        {
+          packageName: 'react-widget-b',
+          action: 'nearest-compatible',
+          targetVersion: '3.0.0',
+        },
+      ],
+      deps
+    );
+
+    expect(peers).toEqual([
+      {
+        name: 'react-intl',
+        requiredVersion: '^7.0.0',
+        requiredBy: ['react-widget-a', 'react-widget-b'],
+      },
+    ]);
+  });
+
+  it('uses latest-compatible peers for latest upgrades', () => {
+    const deps = [
+      makeDependency({
+        name: 'react-widget',
+        latestCompatibleVersion: '2.0.0',
+        newPeerDependenciesForLatestCompatible: [
+          {
+            name: 'react-intl',
+            requiredVersion: '^8.0.0',
+            requiredBy: ['react-widget'],
+          },
+        ],
+      }),
+    ];
+
+    const peers = collectNewPeerDependencies(
+      [
+        {
+          packageName: 'react-widget',
+          action: 'latest',
+          targetVersion: '2.0.0',
+        },
+      ],
+      deps
+    );
+
+    expect(peers[0].requiredVersion).toBe('^8.0.0');
   });
 });
 

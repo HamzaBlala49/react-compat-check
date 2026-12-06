@@ -1,5 +1,22 @@
-import { describe, it, expect } from 'vitest';
-import { checkReactCompatibility } from './compatibility.js';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+import {
+  analyzeDependency,
+  checkReactCompatibility,
+  findNearestCompatibleVersion,
+} from './compatibility.js';
+import { clearRegistryCache } from './registry.js';
+import type { NpmPackageMetadata, NpmVersionMetadata, RegistryOptions } from '../types/index.js';
+
+function jsonResponse(data: unknown, status: number = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+beforeEach(() => {
+  clearRegistryCache();
+});
 
 describe('checkReactCompatibility', () => {
   describe('compatible scenarios', () => {
@@ -74,5 +91,148 @@ describe('checkReactCompatibility', () => {
         'incompatible'
       );
     });
+
+    it('should include prerelease targets in ranges when needed', () => {
+      expect(checkReactCompatibility('19.0.0-rc.1', '>=18.0.0')).toBe('compatible');
+      expect(checkReactCompatibility('19.0.0-rc.1', '^18.0.0')).toBe('incompatible');
+    });
+  });
+});
+
+describe('analyzeDependency', () => {
+  it('reports target links, semver impact, new peers, and Node engine requirements', async () => {
+    const metadata: NpmPackageMetadata = {
+      name: 'react-widget',
+      'dist-tags': { latest: '2.0.0' },
+      versions: {
+        '1.0.0': {
+          name: 'react-widget',
+          version: '1.0.0',
+          peerDependencies: { react: '^16.8.0 || ^17.0.0 || ^18.0.0' },
+        },
+        '2.0.0': {
+          name: 'react-widget',
+          version: '2.0.0',
+          peerDependencies: {
+            react: '^18.0.0 || ^19.0.0',
+            'react-intl': '^7.0.0',
+          },
+        },
+      },
+    };
+    const versionMetadata: NpmVersionMetadata = {
+      name: 'react-widget',
+      version: '2.0.0',
+      engines: { node: '>=99' },
+    };
+    const fetchImpl = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => {
+      const value = String(url);
+      return value.includes('/react-widget/2.0.0')
+        ? jsonResponse(versionMetadata)
+        : jsonResponse(metadata);
+    });
+
+    const result = await analyzeDependency(
+      'react-widget',
+      '^1.0.0',
+      '19.0.0',
+      'dependencies',
+      { 'react-widget': '^1.0.0' },
+      {
+        installedPackage: {
+          name: 'react-widget',
+          version: '1.0.0',
+          peerDependencies: { react: '^16.8.0 || ^17.0.0 || ^18.0.0' },
+        },
+        registry: {
+          cache: false,
+          fetchImpl: fetchImpl as RegistryOptions['fetchImpl'],
+        },
+        checkEngines: true,
+      }
+    );
+
+    expect(result.status).toBe('incompatible');
+    expect(result.nearestCompatibleVersion).toBe('2.0.0');
+    expect(result.nearestCompatibleImpact).toBe('major');
+    expect(result.nearestCompatibleDocsUrl).toContain('/react-widget/v/2.0.0');
+    expect(result.latestCompatibleDocsUrl).toContain('/react-widget/v/2.0.0');
+    expect(result.newPeerDependenciesForNearest).toEqual([
+      {
+        name: 'react-intl',
+        requiredVersion: '^7.0.0',
+        requiredBy: ['react-widget'],
+      },
+    ]);
+    expect(result.nearestCompatibleNodeRange).toBe('>=99');
+    expect(result.nearestCompatibleNodeCompatible).toBe(false);
+    expect(result.warnings.join(' ')).toContain('requires Node >=99');
+  });
+
+  it('checks @types/react against the target React major', async () => {
+    const metadata: NpmPackageMetadata = {
+      name: '@types/react',
+      'dist-tags': { latest: '19.1.8' },
+      versions: {
+        '18.3.0': { name: '@types/react', version: '18.3.0' },
+        '19.0.0': { name: '@types/react', version: '19.0.0' },
+        '19.1.8': { name: '@types/react', version: '19.1.8' },
+      },
+    };
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      jsonResponse(metadata)
+    );
+
+    const result = await analyzeDependency(
+      '@types/react',
+      '^18.3.0',
+      '19.2.0',
+      'devDependencies',
+      {},
+      {
+        installedPackage: { name: '@types/react', version: '18.3.0' },
+        registry: {
+          cache: false,
+          fetchImpl: fetchImpl as RegistryOptions['fetchImpl'],
+        },
+      }
+    );
+
+    expect(result.kind).toBe('types');
+    expect(result.status).toBe('incompatible');
+    expect(result.supportedReactRange).toBe('React 18 types');
+    expect(result.nearestCompatibleVersion).toBe('19.0.0');
+    expect(result.latestCompatibleVersion).toBe('19.1.8');
+    expect(result.warnings.join(' ')).toContain('does not match the target React major');
+  });
+
+  it('can include prerelease package targets when asked', async () => {
+    const metadata: NpmPackageMetadata = {
+      name: 'prerelease-widget',
+      'dist-tags': { latest: '2.0.0-rc.1' },
+      versions: {
+        '1.0.0': {
+          name: 'prerelease-widget',
+          version: '1.0.0',
+          peerDependencies: { react: '^18.0.0' },
+        },
+        '2.0.0-rc.1': {
+          name: 'prerelease-widget',
+          version: '2.0.0-rc.1',
+          peerDependencies: { react: '^19.0.0' },
+        },
+      },
+    };
+
+    const version = await findNearestCompatibleVersion(
+      'prerelease-widget',
+      '1.0.0',
+      '19.0.0',
+      metadata,
+      {},
+      true
+    );
+
+    expect(version).toBe('2.0.0-rc.1');
   });
 });

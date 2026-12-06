@@ -84,6 +84,21 @@ describe('getManualReviewItems', () => {
 
     expect(getManualReviewItems(result)).toEqual([]);
   });
+
+  it('does not send type definition packages to manual review', () => {
+    const result = makeResult([
+      makeDependency({
+        name: '@types/react',
+        kind: 'types',
+        status: 'incompatible',
+        latestVersionStatus: 'incompatible',
+        latestCompatibleVersion: '19.0.0',
+        latestVersion: '20.0.0',
+      }),
+    ]);
+
+    expect(getManualReviewItems(result)).toEqual([]);
+  });
 });
 
 describe('buildAiReviewPrompt', () => {

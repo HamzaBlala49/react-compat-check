@@ -6,7 +6,9 @@ import type {
   AnalysisResult,
   CompatibilityStatus,
   DependencyAnalysis,
+  NewPeerDependency,
   RequiredUpgrade,
+  VersionImpact,
 } from '../types/index.js';
 
 export interface ReportOptions {
@@ -233,6 +235,67 @@ function formatRequiredBy(upgrade: RequiredUpgrade): string {
   return chalk.dim(` (required by ${names}${suffix})`);
 }
 
+function formatImpact(impact: VersionImpact | undefined): string {
+  switch (impact) {
+    case 'major':
+      return chalk.yellow('major');
+    case 'minor':
+      return chalk.cyan('minor');
+    case 'patch':
+      return chalk.dim('patch');
+    case 'prerelease':
+      return chalk.magenta('prerelease');
+    case 'none':
+      return chalk.dim('same');
+    default:
+      return '';
+  }
+}
+
+function hyperlink(url: string, label: string = url): string {
+  if (!process.stdout.isTTY) {
+    return label;
+  }
+
+  return `\x1b]8;;${url}\x1b\\${label}\x1b]8;;\x1b\\`;
+}
+
+function formatPeerDependency(peer: NewPeerDependency): string {
+  const requiredBy =
+    peer.requiredBy && peer.requiredBy.length > 0
+      ? chalk.dim(` (required by ${peer.requiredBy.slice(0, 2).join(', ')})`)
+      : '';
+
+  return `${chalk.bold(peer.name)} ${chalk.yellow(peer.requiredVersion)}${requiredBy}`;
+}
+
+function getNewPeerPreview(dependencies: DependencyAnalysis[]): NewPeerDependency[] {
+  const merged = new Map<string, NewPeerDependency>();
+
+  for (const dep of dependencies) {
+    if (dep.status !== 'incompatible') {
+      continue;
+    }
+
+    for (const peer of dep.newPeerDependenciesForNearest ?? []) {
+      const existing = merged.get(peer.name);
+      if (!existing) {
+        merged.set(peer.name, {
+          ...peer,
+          requiredBy: [...(peer.requiredBy ?? [])],
+        });
+        continue;
+      }
+
+      existing.requiredBy = Array.from(
+        new Set([...(existing.requiredBy ?? []), ...(peer.requiredBy ?? [])])
+      );
+    }
+  }
+
+  return Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function getColumns(width: number): Column[] | null {
   if (width < 92) {
     return null;
@@ -401,9 +464,12 @@ export function renderReport(result: AnalysisResult, options: ReportOptions = {}
 
   const compatible = deps.filter(dep => dep.status === 'compatible').length;
   const incompatible = deps.filter(dep => dep.status === 'incompatible').length;
+  const dependencyNames = new Set(deps.map(dep => dep.name));
   const unknownPackages = new Set([
     ...deps.filter(dep => dep.status === 'unknown').map(dep => dep.name),
-    ...result.warnings.map(warning => warning.packageName),
+    ...result.warnings
+      .filter(warning => !dependencyNames.has(warning.packageName))
+      .map(warning => warning.packageName),
   ]);
   const unknown = unknownPackages.size;
   const fixable = deps.filter(
@@ -422,8 +488,22 @@ export function renderReport(result: AnalysisResult, options: ReportOptions = {}
   lines.push(
     `Current React ${currentReact} ${chalk.dim(symbols.arrow)} Target ${chalk.cyan(
       result.targetReactVersion
-    )}`
+    )}${result.nodeVersion ? chalk.dim(`   Node ${result.nodeVersion}`) : ''}`
   );
+
+  const frameworks = result.frameworks ?? [];
+  if (frameworks.length > 0) {
+    const names = frameworks.map(framework => framework.name).join(', ');
+    lines.push(
+      chalk.dim(
+        `Framework detected: ${names}. Dependency scan only; follow the framework upgrade guide.`
+      )
+    );
+    for (const framework of frameworks) {
+      lines.push(`  ${chalk.dim(framework.name)} guide: ${chalk.cyan(framework.guideUrl)}`);
+    }
+  }
+
   lines.push('');
 
   const summary = [
@@ -482,8 +562,64 @@ export function renderReport(result: AnalysisResult, options: ReportOptions = {}
       }
     }
 
+    const newPeers = getNewPeerPreview(deps);
+    if (newPeers.length > 0) {
+      lines.push('');
+      lines.push(chalk.bold.cyan('New peer dependencies (nearest)'));
+      lines.push(
+        chalk.dim('  These are not installed automatically. Add them before or during the upgrade.')
+      );
+
+      for (const peer of newPeers) {
+        lines.push(`  ${chalk.cyan(symbols.bullet)} ${formatPeerDependency(peer)}`);
+      }
+    }
+
+    const linkDeps = deps.filter(
+      dep =>
+        dep.status === 'incompatible' &&
+        Boolean(dep.nearestCompatibleVersion ?? dep.latestCompatibleVersion)
+    );
+
+    if (linkDeps.length > 0) {
+      lines.push('');
+      lines.push(chalk.bold('Upgrade links'));
+
+      for (const dep of linkDeps) {
+        lines.push(`  ${chalk.bold(dep.name)}`);
+
+        if (dep.nearestCompatibleVersion) {
+          const impact = formatImpact(dep.nearestCompatibleImpact);
+          const url = dep.nearestCompatibleDocsUrl
+            ? ` ${chalk.dim(hyperlink(dep.nearestCompatibleDocsUrl))}`
+            : '';
+          lines.push(
+            `    nearest ${chalk.green(dep.nearestCompatibleVersion)}${
+              impact ? ` (${impact})` : ''
+            }${url}`
+          );
+        }
+
+        if (
+          dep.latestCompatibleVersion &&
+          dep.latestCompatibleVersion !== dep.nearestCompatibleVersion
+        ) {
+          const impact = formatImpact(dep.latestCompatibleImpact);
+          const url = dep.latestCompatibleDocsUrl
+            ? ` ${chalk.dim(hyperlink(dep.latestCompatibleDocsUrl))}`
+            : '';
+          lines.push(
+            `    latest  ${chalk.green(dep.latestCompatibleVersion)}${
+              impact ? ` (${impact})` : ''
+            }${url}`
+          );
+        }
+      }
+    }
+
     const latestIncompatible = deps.filter(
       dep =>
+        dep.kind !== 'types' &&
         dep.latestVersionStatus === 'incompatible' &&
         dep.latestVersion !== dep.latestCompatibleVersion &&
         dep.latestVersion !== dep.installedVersion

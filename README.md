@@ -21,8 +21,12 @@ It is a pre-flight check for dependencies, not a full migration tool. Use it bef
 - Companion dependency detection (for example `react-final-form` → `final-form`)
 - Strategy-first interactive flow instead of one prompt per package
 - Manual review guidance with official docs links and a copy-ready AI prompt when npm metadata cannot confirm support
-- Machine-readable JSON output for CI
-- Dependency-level scanning for Next.js, Remix, Vite, CRA, Astro, Gatsby, and React Native projects
+- Version-specific npm links and patch/minor/major labels for every suggested target
+- Node engine checks for suggested targets, with `--no-engine-check` to skip the extra requests
+- `@types/react` and `@types/react-dom` major-version checks when `--include-dev` is enabled
+- New peer dependency detection, in addition to companion upgrades
+- Framework detection with upgrade-guide links for Next.js, Remix, Vite, Astro, Gatsby, and React Native
+- Machine-readable JSON output for CI, including `--strict` mode
 - Fast registry access: abbreviated npm metadata, gzip, bounded concurrency, retries, and a local cache
 - Interactive upgrades return exit code `0` only when the upgrade succeeds
 
@@ -82,21 +86,24 @@ The interactive picker lists stable releases. You can pass an exact prerelease w
 
 ### Command line options
 
-| Option               | Description                                                       |
-| -------------------- | ----------------------------------------------------------------- |
-| `--react <version>`  | Target React version to check compatibility against               |
-| `--include-dev`      | Include `devDependencies` in analysis                             |
-| `--include-optional` | Include `optionalDependencies` in analysis                        |
-| `--json`             | Output results as JSON (machine-readable, report-only)            |
-| `--fix <mode>`       | Auto-fix mode: `nearest`, `latest` (latest compatible), or `none` |
-| `--concurrency <n>`  | Maximum concurrent npm registry requests (default: `8`)           |
-| `--no-cache`         | Disable the registry disk cache                                   |
-| `--refresh`          | Ignore cached registry metadata and fetch fresh data              |
-| `--compact`          | Print one line per package instead of a table                     |
-| `--no-ai-prompt`     | Hide the AI review prompt for packages needing manual review      |
-| `--path <directory>` | Project directory to analyze (default: current directory)         |
-| `-V, --version`      | Print the CLI version                                             |
-| `-h, --help`         | Display help with examples                                        |
+| Option                 | Description                                                       |
+| ---------------------- | ----------------------------------------------------------------- |
+| `--react <version>`    | Target React version to check compatibility against               |
+| `--include-dev`        | Include `devDependencies` in analysis                             |
+| `--include-optional`   | Include `optionalDependencies` in analysis                        |
+| `--json`               | Output results as JSON (machine-readable, report-only)            |
+| `--fix <mode>`         | Auto-fix mode: `nearest`, `latest` (latest compatible), or `none` |
+| `--concurrency <n>`    | Maximum concurrent npm registry requests (default: `8`)           |
+| `--no-cache`           | Disable the registry disk cache                                   |
+| `--refresh`            | Ignore cached registry metadata and fetch fresh data              |
+| `--compact`            | Print one line per package instead of a table                     |
+| `--no-ai-prompt`       | Hide the AI review prompt for packages needing manual review      |
+| `--strict`             | Fail with exit code `1` when unknown checks or warnings remain    |
+| `--include-prerelease` | Allow prerelease React versions and package targets               |
+| `--no-engine-check`    | Skip Node engine checks for suggested target versions             |
+| `--path <directory>`   | Project directory to analyze (default: current directory)         |
+| `-V, --version`        | Print the CLI version                                             |
+| `-h, --help`           | Display help with examples                                        |
 
 > `--json` cannot be combined with `--fix`. JSON output is intended for reporting. Run the report and the auto-fix as separate commands.
 
@@ -120,6 +127,12 @@ npx react-compat-check --react 19 --fix=latest
 
 # Compact output for CI logs
 npx react-compat-check --react 19 --compact
+
+# Fail CI on warnings or unknown checks too
+npx react-compat-check --react 19 --json --strict
+
+# Check an exact prerelease
+npx react-compat-check --react 19.0.0-rc.1 --include-prerelease
 
 # Analyze another project directory
 npx react-compat-check --path ../my-app --react 19
@@ -151,7 +164,7 @@ npx react-compat-check --path ../my-app --react 19
 
 ```text
 React Compatibility Report
-Current React 18.2.0 (^18.2.0) → Target 19.2.0
+Current React 18.2.0 (^18.2.0) → Target 19.2.0   Node 22.12.0
 
 ✓ 12 compatible   ✗ 9 incompatible
 9 packages can be upgraded to a compatible version.
@@ -165,6 +178,14 @@ react-router-dom                  6.20.0         ✓ compatible       —
 
 Companion upgrades (nearest)
   • final-form 4.20.0 → ^4.21.0 (required by react-final-form)
+
+Upgrade links
+  react-final-form
+    nearest 7.0.0 (major) https://www.npmjs.com/package/react-final-form/v/7.0.0
+    latest  7.0.1 (major) https://www.npmjs.com/package/react-final-form/v/7.0.1
+  react-select
+    nearest 5.9.0 (minor) https://www.npmjs.com/package/react-select/v/5.9.0
+    latest  5.10.2 (minor) https://www.npmjs.com/package/react-select/v/5.10.2
 
 Next: use --fix=nearest or --fix=latest to apply compatible upgrades automatically.
 ```
@@ -195,6 +216,45 @@ The **latest compatible** version is the highest published version that declares
 - The tool never silently falls back to a release that does not declare support for the target React version.
 
 If the npm `latest` tag points to an incompatible release, the report notes it, but it is not used as a fix target.
+
+Each suggested target includes:
+
+- A patch / minor / major label.
+- A link to its npm version page.
+- A Node engine warning when `engines.node` does not satisfy the current Node version.
+
+### Node engine checks
+
+The CLI checks `engines.node` for the versions it suggests, not for every dependency. If a target requires a newer Node version, you see a warning such as:
+
+```text
+Target 16.5.0 requires Node >=20.9.0, current Node is 18.19.0.
+```
+
+This uses the version-specific registry manifest and is cached. Disable the extra checks with:
+
+```bash
+npx react-compat-check --react 19 --no-engine-check
+```
+
+### Type definitions
+
+`@types/react` and `@types/react-dom` do not declare React as a peer dependency, so they are checked separately when `--include-dev` is enabled:
+
+- `@types/react@19.x` matches React 19.
+- `@types/react@18.x` is reported as incompatible with React 19.
+- The report suggests the nearest and latest target-major versions.
+
+### New peer dependencies
+
+Companion upgrades cover packages that already exist in your project. The report also lists **new peer dependencies** required by a target version, for example:
+
+```text
+New peer dependencies (nearest)
+  • react-intl ^7.0.0 (required by react-widget)
+```
+
+These packages are not installed automatically. Add them before or during the upgrade.
 
 ### Manual review and AI prompt
 
@@ -254,11 +314,11 @@ Before applying anything, the tool shows the main packages and companion package
 
 ## Exit codes
 
-| Code | Meaning                                                                                         |
-| ---- | ----------------------------------------------------------------------------------------------- |
-| `0`  | All dependencies are compatible, or every selected upgrade completed successfully               |
-| `1`  | Incompatible dependencies remain, no compatible target was found, or the user skipped/cancelled |
-| `2`  | Runtime, network, install, or validation error                                                  |
+| Code | Meaning                                                                                                                                   |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | All dependencies are compatible, or every selected upgrade completed successfully                                                         |
+| `1`  | Incompatible dependencies remain, no compatible target was found, the user skipped/cancelled, or `--strict` found warnings/unknown checks |
+| `2`  | Runtime, network, install, or validation error                                                                                            |
 
 A successful interactive upgrade now exits with `0`. Previously it exited with `1` even when the upgrade succeeded.
 
@@ -283,23 +343,41 @@ Use exit codes to fail a pipeline when incompatible packages remain:
 npx react-compat-check --react 19 --fix=none || exit 1
 ```
 
+### Strict mode
+
+By default, unknown checks and warnings are reported but do not fail unless an incompatible package is found. For a hard CI gate:
+
+```bash
+npx react-compat-check --react 19 --json --strict
+```
+
+`--strict` returns exit code `1` when any of these remain:
+
+- Unknown package checks.
+- Analysis warnings.
+- Manual-review items.
+- Incompatible packages.
+
 ### JSON output
 
 ```json
 {
   "schemaVersion": 2,
   "targetReactVersion": "19.2.0",
+  "nodeVersion": "22.12.0",
   "currentReact": {
     "version": "18.2.0",
     "range": "^18.2.0"
   },
+  "frameworks": [],
   "summary": {
     "total": 17,
     "compatible": 8,
     "incompatible": 9,
     "unknown": 0,
     "withRequiredUpgrades": 2,
-    "manualReviewNeeded": 0
+    "manualReviewNeeded": 0,
+    "withNewPeerDependencies": 0
   },
   "hasIncompatible": true,
   "hasUnknown": false,
@@ -313,6 +391,7 @@ npx react-compat-check --react 19 --fix=none || exit 1
       "declaredRange": "^6.5.9",
       "installedVersion": "6.5.9",
       "versionSource": "node_modules",
+      "kind": "library",
       "status": "incompatible",
       "supportedReactRange": "^16.8.0 || ^17.0.0 || ^18.0.0",
       "nearestCompatibleVersion": "7.0.0",
@@ -320,6 +399,16 @@ npx react-compat-check --react 19 --fix=none || exit 1
       "latestVersion": "7.0.1",
       "latestSupportedReactRange": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0",
       "latestVersionStatus": "compatible",
+      "nearestCompatibleImpact": "major",
+      "latestCompatibleImpact": "major",
+      "latestVersionImpact": "major",
+      "nearestCompatibleDocsUrl": "https://www.npmjs.com/package/react-final-form/v/7.0.0",
+      "latestCompatibleDocsUrl": "https://www.npmjs.com/package/react-final-form/v/7.0.1",
+      "latestVersionDocsUrl": "https://www.npmjs.com/package/react-final-form/v/7.0.1",
+      "nearestCompatibleNodeRange": ">=18",
+      "nearestCompatibleNodeCompatible": true,
+      "latestCompatibleNodeRange": ">=18",
+      "latestCompatibleNodeCompatible": true,
       "homepageUrl": "https://final-form.org/react",
       "repositoryUrl": "https://github.com/final-form/react-final-form",
       "manualReview": null,
@@ -334,6 +423,9 @@ npx react-compat-check --react 19 --fix=none || exit 1
       ],
       "requiredUpgradesForLatest": [],
       "requiredUpgradesForLatestCompatible": [],
+      "newPeerDependenciesForNearest": [],
+      "newPeerDependenciesForLatest": [],
+      "newPeerDependenciesForLatestCompatible": [],
       "warnings": []
     }
   ]
@@ -348,17 +440,21 @@ When a package needs manual review, `manualReview` contains its reasons and docu
 2. Reads installed packages from `node_modules` when available. This gives exact installed versions and lets the tool skip registry requests for packages that are not React-related.
 3. Fetches npm metadata for React-related packages using the abbreviated packument format.
 4. Checks each package's `peerDependencies.react` (or `react-dom`) against the target React version.
-5. Finds the nearest and latest compatible versions.
-6. Detects existing companion packages that need upgrading.
-7. Flags packages that need manual review when npm metadata cannot confirm support, and generates a copy-ready AI prompt.
-8. Displays the report and offers upgrade options.
-9. Updates `package.json` and runs the detected package manager's install command.
+5. Finds the nearest and latest compatible versions, their patch/minor/major impact, version links, and Node engine requirements.
+6. Detects existing companion packages that need upgrading and peer dependencies that are missing from the project.
+7. Checks `@types/react` and `@types/react-dom` major versions when `--include-dev` is enabled.
+8. Detects the framework in use and adds its official upgrade-guide link.
+9. Flags packages that need manual review when npm metadata cannot confirm support, and generates a copy-ready AI prompt.
+10. Displays the report and offers upgrade options.
+11. Updates `package.json` and runs the detected package manager's install command.
 
 ### Framework support
 
 `react-compat-check` works at the dependency layer. It can scan any project whose packages publish React peer ranges, including Next.js, Remix, Vite, Create React App, Astro, Gatsby, and React Native projects.
 
 It does **not** replace framework upgrade guides, codemods, or tests. It tells you which dependencies need attention before you follow those guides.
+
+When a framework is detected from `package.json`, the terminal report and JSON include its name and upgrade-guide link. This is guidance only; the tool does not analyze framework code.
 
 | Framework    | Dependency scan                                             | Framework-specific migration                                                     |
 | ------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -377,7 +473,7 @@ npx react-compat-check --react 19 --include-dev
 
 - `next` itself is analyzed like any other dependency when it declares a React peer range.
 - UI, state, form, and testing libraries with React peer dependencies are analyzed.
-- `@types/react` does not declare a React peer range, so it is not analyzed by this tool.
+- `@types/react` does not declare a React peer range, so it is checked separately by major version when `--include-dev` is enabled.
 - Next.js releases often declare a specific React 19 RC range. A Next.js version that only supports an RC will be marked incompatible with stable React 19. Upgrade Next.js and React together following the official guide.
 - For example, `next@15.0.0` declares a React 19 RC peer range, so it is flagged when checking against stable React 19. A newer Next.js release is the actual fix.
 - Use `--fix=nearest` when the framework itself is incompatible. `--fix=latest` may propose a major framework upgrade.
@@ -399,6 +495,7 @@ Hoisted `node_modules` directories are supported. `workspace:`, `file:`, `link:`
 - Requests are limited by `--concurrency` (default `8`).
 - Requests have a timeout and retry transient failures with backoff.
 - Registry metadata is cached on disk for one hour. Use `--refresh` to force fresh data or `--no-cache` to disable the disk cache.
+- Node engine checks fetch version-specific manifests only for suggested targets, and those manifests are cached. Disable them with `--no-engine-check`.
 - When `node_modules` is present, packages without a React peer dependency are not fetched at all.
 - Repeated runs are typically much faster than the first run.
 
@@ -421,20 +518,21 @@ The tool detects the package manager from:
 ## Limitations
 
 - Only analyzes **direct dependencies** listed in `package.json`; transitive peer dependencies are not checked.
-- Only analyzes packages that declare `react` or `react-dom` as a peer dependency.
+- Only analyzes packages that declare `react` or `react-dom` as a peer dependency, plus `@types/react` / `@types/react-dom` when `--include-dev` is enabled.
 - Uses the installed package's peer range when available; otherwise falls back to the lower bound of the declared range. It does **not** read `package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock` to resolve the installed version.
 - Uses the public npm registry (`registry.npmjs.org`) only. Private registries, authentication, proxies, and offline mode are not supported; private packages usually appear as warnings.
 - npm aliases (`npm:`), git URLs, tarballs, and `workspace:`/`file:`/`link:` ranges are not reliably analyzed unless installed metadata is available. Non-registry ranges are skipped during automatic upgrades.
 - Does not perform code analysis, AST parsing, or codemods.
 - Does not detect framework-specific breaking changes such as Next.js App Router / RSC changes, Remix data APIs, or Gatsby APIs. Follow the framework upgrade guide separately.
 - React Native projects can be scanned at the dependency level, but native code, runtime APIs, and native build behavior are not analyzed.
-- Does not check `engines.node`, TypeScript types, or `@types/react` compatibility.
+- Checks `engines.node` only for suggested target versions and reports a warning. It does not enforce the engine requirement, and it does not analyze the rest of the application runtime.
+- Checks `@types/react` and `@types/react-dom` by major version only. It does not check TypeScript compiler compatibility or other type packages.
 - Does not upgrade React itself; the target React version is only used for compatibility checking.
-- Companion analysis uses the ranges declared in `package.json`, not necessarily the exact installed companion version. It only reports companions that already exist in the project; brand-new peer dependencies and cross-package peer conflicts are not reported.
+- Companion analysis uses the ranges declared in `package.json`, not necessarily the exact installed companion version. It reports existing companion upgrades and new peer dependencies for the default nearest target, but does not resolve cross-package peer conflicts automatically.
 - Does not account for npm `overrides` or Yarn `resolutions`.
 - `--fix=nearest` picks the lowest version that supports the target React version; `--fix=latest` may cross major versions. Prefer `nearest` for frameworks and review the diff.
 - `--fix` writes `package.json` before running install. If install fails, the file is not rolled back automatically; use version control or restore a backup.
-- Unknown or failed checks are shown as warnings, but the CLI can still exit `0` if no **known** incompatibility was found. There is no `--strict` mode yet.
+- Without `--strict`, unknown checks and warnings can still exit `0` if no **known** incompatibility was found. Use `--strict` for a hard CI gate.
 - Does not perform security, license, or vulnerability audits.
 - Compatibility is based on published peer dependency ranges. A package may work with a newer React version without declaring it yet.
 - When support cannot be confirmed from npm metadata, the tool reports **Manual review needed** and generates an AI review prompt instead of guessing. This is a deliberate safety choice, not a guarantee that the package is incompatible.

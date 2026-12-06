@@ -24,6 +24,7 @@ export {
   clearRegistryCache,
   fetchPackageMetadata,
   fetchReactVersions,
+  fetchVersionMetadata,
   getLatestVersion,
   getMajorReactVersions,
   PackageNotFoundError,
@@ -39,6 +40,9 @@ export {
 } from './utils/review.js';
 export {
   getNpmPackageUrl,
+  getNpmVersionUrl,
   getPackageDocsUrl,
   normalizeRepositoryUrl,
 } from './utils/package-urls.js';
+export { detectFrameworks } from './utils/frameworks.js';
+export { isTypeDefinitionPackage } from './utils/types-packages.js';

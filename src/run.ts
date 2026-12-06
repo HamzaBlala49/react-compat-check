@@ -2,7 +2,8 @@ import chalk from 'chalk';
 import { analyzeProject } from './utils/analyzer.js';
 import { getDeclaredReactRange, readPackageJson } from './utils/package-parser.js';
 import { resolveReactVersion } from './utils/registry.js';
-import { applyFixMode, applyUpgrades } from './utils/upgrader.js';
+import { applyFixMode, applyUpgrades, collectNewPeerDependencies } from './utils/upgrader.js';
+import { getManualReviewItems } from './utils/review.js';
 import { displayInfo, displaySuccess, displayWarning } from './ui/messages.js';
 import {
   ExitCode,
@@ -48,7 +49,7 @@ async function resolveTargetReactVersion(
   const packageJson = await readPackageJson(options.projectPath);
   const currentReactRange = getDeclaredReactRange(packageJson);
   const { promptReactVersion } = await import('./utils/prompts.js');
-  return promptReactVersion(currentReactRange, registryOptions);
+  return promptReactVersion(currentReactRange, registryOptions, options.includePrerelease);
 }
 
 /**
@@ -80,6 +81,8 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
     result = await analyzeProject(targetReactVersion, {
       includeDev: options.includeDev,
       includeOptional: options.includeOptional,
+      includePrerelease: options.includePrerelease,
+      checkEngines: options.engineCheck,
       projectPath: options.projectPath,
       concurrency: options.concurrency,
       registry: registryOptions,
@@ -100,6 +103,10 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
     throw error;
   }
 
+  const manualReviewNeeded = getManualReviewItems(result).length;
+  const strictFailure =
+    options.strict && (result.hasUnknown || result.warnings.length > 0 || manualReviewNeeded > 0);
+
   if (options.json) {
     const { outputJson } = await import('./ui/json.js');
     outputJson(result);
@@ -119,9 +126,14 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
 
   if (!result.hasIncompatible) {
     if (!options.json) {
-      displaySuccess(`All React packages are compatible with React ${targetReactVersion}.`);
+      if (strictFailure) {
+        displayWarning('Strict mode: unknown checks, warnings, or manual reviews remain.');
+      } else {
+        displaySuccess(`All React packages are compatible with React ${targetReactVersion}.`);
+      }
     }
-    return ExitCode.SUCCESS;
+
+    return strictFailure ? ExitCode.INCOMPATIBLE : ExitCode.SUCCESS;
   }
 
   const incompatibleDeps = result.dependencies.filter(dep => dep.status === 'incompatible');
@@ -148,6 +160,15 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
           )}`
         );
       }
+
+      const newPeers = collectNewPeerDependencies(selections, result.dependencies);
+      if (newPeers.length > 0) {
+        displayWarning(
+          `New peer dependencies are not installed automatically: ${newPeers
+            .map(peer => `${peer.name} ${peer.requiredVersion}`)
+            .join(', ')}`
+        );
+      }
     }
 
     const applyResult = await applyUpgrades(
@@ -169,6 +190,11 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
       displayWarning(
         `${skipped} incompatible package${skipped === 1 ? '' : 's'} could not be upgraded.`
       );
+      return ExitCode.INCOMPATIBLE;
+    }
+
+    if (strictFailure) {
+      displayWarning('Strict mode: unknown checks, warnings, or manual reviews remain.');
       return ExitCode.INCOMPATIBLE;
     }
 
@@ -222,6 +248,11 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
 
   if (skipped > 0) {
     displayWarning(`${skipped} incompatible package${skipped === 1 ? '' : 's'} were skipped.`);
+    return ExitCode.INCOMPATIBLE;
+  }
+
+  if (strictFailure) {
+    displayWarning('Strict mode: unknown checks, warnings, or manual reviews remain.');
     return ExitCode.INCOMPATIBLE;
   }
 

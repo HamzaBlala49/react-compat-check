@@ -31,6 +31,13 @@ export function createProgram(): Command {
     .option('--refresh', 'Ignore cached registry metadata and fetch fresh data', false)
     .option('--compact', 'Print one line per package instead of a table', false)
     .option('--no-ai-prompt', 'Hide the AI review prompt for packages needing manual review')
+    .option('--strict', 'Fail when unknown checks or warnings remain', false)
+    .option(
+      '--include-prerelease',
+      'Allow prerelease React versions and prerelease package targets',
+      false
+    )
+    .option('--no-engine-check', 'Skip Node engine checks for suggested target versions')
     .option('--path <directory>', 'Project directory to analyze', process.cwd())
     .addHelpText(
       'after',
@@ -40,8 +47,10 @@ Examples:
   $ npx react-compat-check --react 19
   $ npx react-compat-check --react 19 --include-dev
   $ npx react-compat-check --react 19 --json
+  $ npx react-compat-check --react 19 --strict
   $ npx react-compat-check --react 19 --fix=nearest
   $ npx react-compat-check --react 19 --fix=latest
+  $ npx react-compat-check --react 19.0.0-rc.1 --include-prerelease
 `
     )
     .action(async opts => {
@@ -56,6 +65,9 @@ Examples:
         refresh: Boolean(opts.refresh),
         compact: Boolean(opts.compact),
         aiPrompt: opts.aiPrompt !== false,
+        strict: Boolean(opts.strict),
+        includePrerelease: Boolean(opts.includePrerelease),
+        engineCheck: opts.engineCheck !== false,
         projectPath: resolve(opts.path || process.cwd()),
       };
 

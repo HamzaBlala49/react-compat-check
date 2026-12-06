@@ -3,6 +3,7 @@ import {
   clearRegistryCache,
   fetchPackageMetadata,
   fetchReactVersions,
+  fetchVersionMetadata,
   getMajorReactVersions,
   PackageNotFoundError,
   resolveReactVersion,
@@ -107,6 +108,29 @@ describe('fetchPackageMetadata', () => {
     ).rejects.toBeInstanceOf(PackageNotFoundError);
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches one version manifest for engine checks', async () => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      jsonResponse({
+        name: 'react-select',
+        version: '5.10.2',
+        engines: { node: '>=18' },
+      })
+    );
+
+    const metadata = await fetchVersionMetadata('react-select', '5.10.2', {
+      cache: false,
+      fetchImpl: fetchImpl as RegistryOptions['fetchImpl'],
+    });
+
+    expect(metadata.engines?.node).toBe('>=18');
+
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toContain('/react-select/5.10.2');
+    expect((init as RequestInit).headers).toMatchObject({
+      Accept: 'application/json',
+    });
   });
 
   it('deduplicates concurrent requests for the same package', async () => {

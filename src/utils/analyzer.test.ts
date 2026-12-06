@@ -121,6 +121,7 @@ describe('analyzeProject', () => {
     const result = await analyzeProject('19.0.0', {
       includeDev: false,
       includeOptional: false,
+      checkEngines: false,
       projectPath: directory,
       concurrency: 2,
       registry: {
@@ -188,6 +189,7 @@ describe('analyzeProject', () => {
     const result = await analyzeProject('19.0.0', {
       includeDev: false,
       includeOptional: false,
+      checkEngines: false,
       projectPath: directory,
       registry: {
         cache: false,

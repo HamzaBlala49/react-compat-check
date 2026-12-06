@@ -1,6 +1,6 @@
 import * as semver from 'semver';
 import { DEFAULT_CACHE_TTL_MS, readCache, writeCache } from './cache.js';
-import type { NpmPackageMetadata, RegistryOptions } from '../types/index.js';
+import type { NpmPackageMetadata, NpmVersionMetadata, RegistryOptions } from '../types/index.js';
 
 const NPM_REGISTRY_URL = 'https://registry.npmjs.org';
 const ABBREVIATED_METADATA = 'application/vnd.npm.install-v1+json';
@@ -11,6 +11,8 @@ const MAX_RETRY_DELAY_MS = 5_000;
 
 const memoryCache = new Map<string, NpmPackageMetadata>();
 const inFlightRequests = new Map<string, Promise<NpmPackageMetadata>>();
+const versionMemoryCache = new Map<string, NpmVersionMetadata>();
+const versionInFlightRequests = new Map<string, Promise<NpmVersionMetadata>>();
 
 export class PackageNotFoundError extends Error {
   constructor(packageName: string) {
@@ -79,11 +81,13 @@ function isRetryable(error: unknown): boolean {
   return true;
 }
 
-async function requestMetadata(
-  packageName: string,
-  options: RegistryOptions
-): Promise<NpmPackageMetadata> {
-  const url = `${NPM_REGISTRY_URL}/${encodeURIComponent(packageName)}`;
+async function requestJson<T>(
+  url: string,
+  label: string,
+  accept: string,
+  options: RegistryOptions,
+  notFoundError: () => Error
+): Promise<T> {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const signal = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
@@ -93,49 +97,46 @@ async function requestMetadata(
   try {
     response = await fetchImpl(url, {
       headers: {
-        Accept: ABBREVIATED_METADATA,
+        Accept: accept,
         'User-Agent': 'react-compat-check',
       },
       signal,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new RegistryError(`Failed to reach npm registry for "${packageName}": ${message}`);
+    throw new RegistryError(`Failed to reach npm registry for "${label}": ${message}`);
   }
 
   if (response.status === 404) {
-    throw new PackageNotFoundError(packageName);
+    throw notFoundError();
   }
 
   if (!response.ok) {
     const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'));
     throw new RegistryError(
-      `Failed to fetch metadata for "${packageName}": HTTP ${response.status}`,
+      `Failed to fetch metadata for "${label}": HTTP ${response.status}`,
       response.status,
       retryAfterMs
     );
   }
 
   try {
-    return (await response.json()) as NpmPackageMetadata;
+    return (await response.json()) as T;
   } catch {
-    throw new RegistryError(`Invalid npm registry response for "${packageName}"`);
+    throw new RegistryError(`Invalid npm registry response for "${label}"`);
   }
 }
 
-async function loadMetadata(
-  packageName: string,
-  options: RegistryOptions
-): Promise<NpmPackageMetadata> {
+async function loadJson<T>(
+  cacheKey: string,
+  label: string,
+  options: RegistryOptions,
+  request: () => Promise<T>
+): Promise<T> {
   const cacheEnabled = options.cache !== false;
-  const cacheKey = `packument:${packageName}`;
 
   if (cacheEnabled && !options.refresh) {
-    const cached = await readCache<NpmPackageMetadata>(
-      cacheKey,
-      DEFAULT_CACHE_TTL_MS,
-      options.cacheDir
-    );
+    const cached = await readCache<T>(cacheKey, DEFAULT_CACHE_TTL_MS, options.cacheDir);
 
     if (cached) {
       return cached;
@@ -147,13 +148,13 @@ async function loadMetadata(
 
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
-      const metadata = await requestMetadata(packageName, options);
+      const data = await request();
 
       if (cacheEnabled) {
-        await writeCache(cacheKey, metadata, options.cacheDir);
+        await writeCache(cacheKey, data, options.cacheDir);
       }
 
-      return metadata;
+      return data;
     } catch (error) {
       lastError = error;
 
@@ -167,6 +168,51 @@ async function loadMetadata(
   }
 
   throw lastError;
+}
+
+function requestMetadata(
+  packageName: string,
+  options: RegistryOptions
+): Promise<NpmPackageMetadata> {
+  return requestJson<NpmPackageMetadata>(
+    `${NPM_REGISTRY_URL}/${encodeURIComponent(packageName)}`,
+    packageName,
+    ABBREVIATED_METADATA,
+    options,
+    () => new PackageNotFoundError(packageName)
+  );
+}
+
+function loadMetadata(packageName: string, options: RegistryOptions): Promise<NpmPackageMetadata> {
+  return loadJson(`packument:${packageName}`, packageName, options, () =>
+    requestMetadata(packageName, options)
+  );
+}
+
+function requestVersionMetadata(
+  packageName: string,
+  version: string,
+  options: RegistryOptions
+): Promise<NpmVersionMetadata> {
+  const label = `${packageName}@${version}`;
+
+  return requestJson<NpmVersionMetadata>(
+    `${NPM_REGISTRY_URL}/${encodeURIComponent(packageName)}/${encodeURIComponent(version)}`,
+    label,
+    'application/json',
+    options,
+    () => new RegistryError(`Version "${label}" not found in npm registry`, 404)
+  );
+}
+
+function loadVersionMetadata(
+  packageName: string,
+  version: string,
+  options: RegistryOptions
+): Promise<NpmVersionMetadata> {
+  return loadJson(`version:${packageName}@${version}`, `${packageName}@${version}`, options, () =>
+    requestVersionMetadata(packageName, version, options)
+  );
 }
 
 /**
@@ -208,11 +254,52 @@ export async function fetchPackageMetadata(
 }
 
 /**
+ * Fetch the full registry manifest for one specific version.
+ * This is used for fields that are not present in shortened packuments,
+ * such as `engines.node`.
+ */
+export async function fetchVersionMetadata(
+  packageName: string,
+  version: string,
+  options: RegistryOptions = {}
+): Promise<NpmVersionMetadata> {
+  const cacheKey = `${packageName}@${version}`;
+
+  if (options.refresh) {
+    versionMemoryCache.delete(cacheKey);
+  }
+
+  const cached = versionMemoryCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const pending = versionInFlightRequests.get(cacheKey);
+  if (pending) {
+    return pending;
+  }
+
+  const request = loadVersionMetadata(packageName, version, options)
+    .then(metadata => {
+      versionMemoryCache.set(cacheKey, metadata);
+      return metadata;
+    })
+    .finally(() => {
+      versionInFlightRequests.delete(cacheKey);
+    });
+
+  versionInFlightRequests.set(cacheKey, request);
+  return request;
+}
+
+/**
  * Clear in-memory metadata. Useful in tests and long-running processes.
  */
 export function clearRegistryCache(): void {
   memoryCache.clear();
   inFlightRequests.clear();
+  versionMemoryCache.clear();
+  versionInFlightRequests.clear();
 }
 
 /**

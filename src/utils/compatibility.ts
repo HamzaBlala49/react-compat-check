@@ -1,20 +1,25 @@
 import * as semver from 'semver';
-import { normalizeRepositoryUrl } from './package-urls.js';
-import { fetchPackageMetadata } from './registry.js';
+import { getNpmVersionUrl, normalizeRepositoryUrl } from './package-urls.js';
+import { fetchPackageMetadata, fetchVersionMetadata } from './registry.js';
+import { isTypeDefinitionPackage } from './types-packages.js';
 import type {
   CompatibilityStatus,
   DependencyAnalysis,
   DependencyType,
+  NewPeerDependency,
   NpmPackageMetadata,
   NpmVersionMetadata,
   PackageJson,
   RegistryOptions,
   RequiredUpgrade,
+  VersionImpact,
 } from '../types/index.js';
 
 export interface AnalyzeDependencyOptions {
   installedPackage?: PackageJson | null;
   registry?: RegistryOptions;
+  includePrerelease?: boolean;
+  checkEngines?: boolean;
 }
 
 /**
@@ -22,7 +27,8 @@ export interface AnalyzeDependencyOptions {
  */
 export function checkReactCompatibility(
   reactVersion: string,
-  peerDependencyRange: string | undefined
+  peerDependencyRange: string | undefined,
+  includePrerelease: boolean = false
 ): CompatibilityStatus {
   if (!peerDependencyRange) {
     return 'unknown';
@@ -42,7 +48,14 @@ export function checkReactCompatibility(
       return 'unknown';
     }
 
-    return semver.satisfies(coercedVersion, normalizedRange) ? 'compatible' : 'incompatible';
+    const includePrereleaseInRange =
+      includePrerelease || Boolean(semver.prerelease(coercedVersion));
+
+    return semver.satisfies(coercedVersion, normalizedRange, {
+      includePrerelease: includePrereleaseInRange,
+    })
+      ? 'compatible'
+      : 'incompatible';
   } catch {
     return 'unknown';
   }
@@ -90,6 +103,75 @@ function safeMinVersion(range: string): string | null {
   }
 }
 
+function getVersionImpact(
+  installedVersion: string | null,
+  targetVersion: string | null
+): VersionImpact {
+  if (!installedVersion || !targetVersion) {
+    return null;
+  }
+
+  if (!semver.valid(installedVersion) || !semver.valid(targetVersion)) {
+    return null;
+  }
+
+  const diff = semver.diff(installedVersion, targetVersion);
+
+  if (!diff) {
+    return 'none';
+  }
+
+  if (diff.startsWith('pre') || diff === 'prerelease') {
+    return 'prerelease';
+  }
+
+  if (diff === 'major' || diff === 'minor' || diff === 'patch') {
+    return diff;
+  }
+
+  return null;
+}
+
+function getNodeEngineCompatibility(nodeRange: string | null): boolean | null {
+  if (!nodeRange) {
+    return null;
+  }
+
+  try {
+    return semver.satisfies(process.versions.node, nodeRange);
+  } catch {
+    return null;
+  }
+}
+
+interface EngineInfo {
+  nodeRange: string | null;
+  nodeCompatible: boolean | null;
+  error?: string;
+}
+
+async function getEngineInfo(
+  packageName: string,
+  version: string,
+  registry?: RegistryOptions
+): Promise<EngineInfo> {
+  try {
+    const metadata = await fetchVersionMetadata(packageName, version, registry);
+    const nodeRange = metadata.engines?.node ?? null;
+
+    return {
+      nodeRange,
+      nodeCompatible: getNodeEngineCompatibility(nodeRange),
+    };
+  } catch (error) {
+    return {
+      nodeRange: null,
+      nodeCompatible: null,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 /**
  * Find the lowest published version above the installed one that supports
  * the target React version.
@@ -99,13 +181,14 @@ export async function findNearestCompatibleVersion(
   installedVersion: string | null,
   targetReactVersion: string,
   metadata?: NpmPackageMetadata,
-  registryOptions: RegistryOptions = {}
+  registryOptions: RegistryOptions = {},
+  includePrerelease: boolean = false
 ): Promise<string | null> {
   const packument = metadata ?? (await fetchPackageMetadata(packageName, registryOptions));
   const installed = installedVersion && semver.valid(installedVersion) ? installedVersion : null;
 
   const compatibleVersions = Object.keys(packument.versions).filter(version => {
-    if (!semver.valid(version) || semver.prerelease(version)) {
+    if (!semver.valid(version) || (!includePrerelease && semver.prerelease(version))) {
       return false;
     }
 
@@ -116,7 +199,8 @@ export async function findNearestCompatibleVersion(
     return (
       checkReactCompatibility(
         targetReactVersion,
-        getReactPeerDependencyRange(packument.versions[version])
+        getReactPeerDependencyRange(packument.versions[version]),
+        includePrerelease
       ) === 'compatible'
     );
   });
@@ -138,13 +222,14 @@ export async function findLatestCompatibleVersion(
   installedVersion: string | null,
   targetReactVersion: string,
   metadata?: NpmPackageMetadata,
-  registryOptions: RegistryOptions = {}
+  registryOptions: RegistryOptions = {},
+  includePrerelease: boolean = false
 ): Promise<string | null> {
   const packument = metadata ?? (await fetchPackageMetadata(packageName, registryOptions));
   const installed = installedVersion && semver.valid(installedVersion) ? installedVersion : null;
 
   const sortedVersions = Object.keys(packument.versions)
-    .filter(version => semver.valid(version) && !semver.prerelease(version))
+    .filter(version => semver.valid(version) && (includePrerelease || !semver.prerelease(version)))
     .filter(version => !installed || semver.gt(version, installed))
     .sort(semver.rcompare);
 
@@ -152,7 +237,8 @@ export async function findLatestCompatibleVersion(
     if (
       checkReactCompatibility(
         targetReactVersion,
-        getReactPeerDependencyRange(packument.versions[version])
+        getReactPeerDependencyRange(packument.versions[version]),
+        includePrerelease
       ) === 'compatible'
     ) {
       return version;
@@ -162,25 +248,32 @@ export async function findLatestCompatibleVersion(
   return null;
 }
 
+interface TargetRequirements {
+  upgrades: RequiredUpgrade[];
+  newPeerDependencies: NewPeerDependency[];
+}
+
 /**
- * Find companion upgrades required by a target version of a package.
- * Only packages that already exist in package.json are reported.
+ * Find companion upgrades and new peer dependencies required by a target version.
+ * Existing packages are reported as upgrades; new peers are reported separately
+ * because they are not installed automatically.
  */
-async function analyzeRequiredUpgrades(
+async function analyzeTargetRequirements(
   packageName: string,
   targetVersion: string,
   projectDependencies: Record<string, string>,
   metadata?: NpmPackageMetadata,
   registryOptions: RegistryOptions = {}
-): Promise<RequiredUpgrade[]> {
-  const requiredUpgrades: RequiredUpgrade[] = [];
+): Promise<TargetRequirements> {
+  const upgrades: RequiredUpgrade[] = [];
+  const newPeerDependencies: NewPeerDependency[] = [];
 
   try {
     const packument = metadata ?? (await fetchPackageMetadata(packageName, registryOptions));
     const targetVersionMeta = packument.versions[targetVersion];
 
     if (!targetVersionMeta) {
-      return [];
+      return { upgrades, newPeerDependencies };
     }
 
     const peerDeps = targetVersionMeta.peerDependencies || {};
@@ -204,25 +297,35 @@ async function analyzeRequiredUpgrades(
         continue;
       }
 
-      if (peerDeps[depName] !== undefined && peerDependenciesMeta[depName]?.optional) {
+      const isPeerDependency = peerDeps[depName] !== undefined;
+
+      if (isPeerDependency && peerDependenciesMeta[depName]?.optional) {
         continue;
       }
 
+      const normalizedRequiredRange = semver.validRange(requiredRange);
       const currentRange = projectDependencies[depName];
+
       if (!currentRange) {
+        if (isPeerDependency && normalizedRequiredRange) {
+          newPeerDependencies.push({
+            name: depName,
+            requiredVersion: requiredRange,
+            requiredBy: [packageName],
+          });
+        }
         continue;
       }
 
       const currentMinimum =
         safeMinVersion(currentRange) ?? semver.coerce(currentRange)?.version ?? null;
-      const normalizedRequiredRange = semver.validRange(requiredRange);
 
       if (
         currentMinimum &&
         normalizedRequiredRange &&
         !semver.satisfies(currentMinimum, normalizedRequiredRange)
       ) {
-        requiredUpgrades.push({
+        upgrades.push({
           name: depName,
           currentVersion: currentMinimum,
           requiredVersion: requiredRange,
@@ -231,10 +334,153 @@ async function analyzeRequiredUpgrades(
       }
     }
   } catch {
-    // Companion analysis is best-effort and should not fail the package analysis.
+    // Requirement analysis is best-effort and should not fail the package analysis.
   }
 
-  return requiredUpgrades;
+  return { upgrades, newPeerDependencies };
+}
+
+/**
+ * Analyze @types/react or @types/react-dom against the target React major.
+ * These packages do not declare a React peer dependency, so they need a
+ * separate major-version check.
+ */
+async function analyzeTypeDefinitionDependency(
+  packageName: string,
+  declaredRange: string,
+  targetReactVersion: string,
+  dependencyType: DependencyType,
+  options: AnalyzeDependencyOptions
+): Promise<DependencyAnalysis> {
+  const { installedPackage, registry } = options;
+  const installedVersion = installedPackage?.version ?? safeMinVersion(declaredRange) ?? null;
+  const versionSource = installedPackage?.version
+    ? ('node_modules' as const)
+    : ('package.json' as const);
+  const targetVersion =
+    semver.valid(targetReactVersion) ?? semver.coerce(targetReactVersion)?.version;
+  const targetMajor = targetVersion ? semver.major(targetVersion) : null;
+  const installedMajor =
+    installedVersion && semver.valid(installedVersion) ? semver.major(installedVersion) : null;
+
+  const base = {
+    name: packageName,
+    declaredRange,
+    installedVersion,
+    versionSource,
+    kind: 'types' as const,
+    dependencyType,
+    requiredUpgradesForNearest: [],
+    requiredUpgradesForLatest: [],
+    requiredUpgradesForLatestCompatible: [],
+    newPeerDependenciesForNearest: [],
+    newPeerDependenciesForLatest: [],
+    newPeerDependenciesForLatestCompatible: [],
+    homepageUrl: installedPackage?.homepage ?? null,
+    repositoryUrl: normalizeRepositoryUrl(installedPackage?.repository),
+  };
+
+  if (targetMajor === null) {
+    return {
+      ...base,
+      status: 'unknown',
+      supportedReactRange: installedMajor ? `React ${installedMajor} types` : null,
+      nearestCompatibleVersion: null,
+      latestCompatibleVersion: null,
+      latestVersion: 'unknown',
+      latestSupportedReactRange: null,
+      latestVersionStatus: 'unknown',
+      warnings: [`Could not resolve the target React major for ${packageName}.`],
+    };
+  }
+
+  try {
+    const metadata = await fetchPackageMetadata(packageName, registry);
+    const latestVersion = metadata['dist-tags']?.latest ?? 'unknown';
+    const latestMajor =
+      latestVersion !== 'unknown' && semver.valid(latestVersion)
+        ? semver.major(latestVersion)
+        : null;
+
+    const targetMajorVersions = Object.keys(metadata.versions)
+      .filter(
+        version =>
+          semver.valid(version) &&
+          !semver.prerelease(version) &&
+          semver.major(version) === targetMajor
+      )
+      .sort(semver.compare);
+
+    const latestCompatibleVersion = targetMajorVersions[targetMajorVersions.length - 1] ?? null;
+
+    const nearestCompatibleVersion =
+      targetMajorVersions.find(
+        version =>
+          !installedVersion ||
+          !semver.valid(installedVersion) ||
+          semver.gt(version, installedVersion)
+      ) ?? latestCompatibleVersion;
+
+    const status =
+      installedMajor === null
+        ? 'unknown'
+        : installedMajor === targetMajor
+          ? 'compatible'
+          : 'incompatible';
+
+    const latestVersionStatus =
+      latestMajor === null
+        ? 'unknown'
+        : latestMajor === targetMajor
+          ? 'compatible'
+          : 'incompatible';
+
+    return {
+      ...base,
+      status,
+      supportedReactRange: installedMajor ? `React ${installedMajor} types` : null,
+      nearestCompatibleVersion,
+      latestCompatibleVersion,
+      latestVersion,
+      latestSupportedReactRange: latestMajor ? `React ${latestMajor} types` : null,
+      latestVersionStatus,
+      nearestCompatibleImpact: getVersionImpact(installedVersion, nearestCompatibleVersion),
+      latestCompatibleImpact: getVersionImpact(installedVersion, latestCompatibleVersion),
+      latestVersionImpact: getVersionImpact(installedVersion, latestVersion),
+      nearestCompatibleDocsUrl: nearestCompatibleVersion
+        ? getNpmVersionUrl(packageName, nearestCompatibleVersion)
+        : null,
+      latestCompatibleDocsUrl: latestCompatibleVersion
+        ? getNpmVersionUrl(packageName, latestCompatibleVersion)
+        : null,
+      latestVersionDocsUrl:
+        latestVersion !== 'unknown' ? getNpmVersionUrl(packageName, latestVersion) : null,
+      homepageUrl: installedPackage?.homepage ?? metadata.homepage ?? null,
+      repositoryUrl:
+        normalizeRepositoryUrl(installedPackage?.repository) ??
+        normalizeRepositoryUrl(metadata.repository),
+      warnings:
+        status === 'incompatible'
+          ? [
+              `${packageName} major ${installedMajor} does not match the target React major ${targetMajor}.`,
+            ]
+          : [],
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    return {
+      ...base,
+      status: 'unknown',
+      supportedReactRange: installedMajor ? `React ${installedMajor} types` : null,
+      nearestCompatibleVersion: null,
+      latestCompatibleVersion: null,
+      latestVersion: 'unknown',
+      latestSupportedReactRange: null,
+      latestVersionStatus: 'unknown',
+      warnings: [message],
+    };
+  }
 }
 
 /**
@@ -248,9 +494,21 @@ export async function analyzeDependency(
   projectDependencies: Record<string, string>,
   options: AnalyzeDependencyOptions = {}
 ): Promise<DependencyAnalysis> {
-  const { installedPackage, registry } = options;
+  if (isTypeDefinitionPackage(packageName)) {
+    return analyzeTypeDefinitionDependency(
+      packageName,
+      declaredRange,
+      targetReactVersion,
+      dependencyType,
+      options
+    );
+  }
+
+  const { installedPackage, registry, includePrerelease = false, checkEngines = true } = options;
   const installedVersion = installedPackage?.version ?? safeMinVersion(declaredRange) ?? null;
-  const versionSource = installedPackage?.version ? 'node_modules' : 'package.json';
+  const versionSource = installedPackage?.version
+    ? ('node_modules' as const)
+    : ('package.json' as const);
 
   try {
     const metadata = await fetchPackageMetadata(packageName, registry);
@@ -266,13 +524,14 @@ export async function analyzeDependency(
         findClosestVersion(metadata.versions, installedVersion));
 
     const reactPeerDep = getReactPeerDependencyRange(installedMeta);
-    const status = checkReactCompatibility(targetReactVersion, reactPeerDep);
+    const status = checkReactCompatibility(targetReactVersion, reactPeerDep, includePrerelease);
 
     const latestMeta = getVersionMeta(metadata, latestVersion);
     const latestSupportedReactRange = getReactPeerDependencyRange(latestMeta) ?? null;
     const latestVersionStatus = checkReactCompatibility(
       targetReactVersion,
-      latestSupportedReactRange ?? undefined
+      latestSupportedReactRange ?? undefined,
+      includePrerelease
     );
 
     const homepageUrl = installedPackage?.homepage ?? metadata.homepage ?? null;
@@ -285,6 +544,9 @@ export async function analyzeDependency(
     let requiredUpgradesForNearest: RequiredUpgrade[] = [];
     let requiredUpgradesForLatest: RequiredUpgrade[] = [];
     let requiredUpgradesForLatestCompatible: RequiredUpgrade[] = [];
+    let newPeerDependenciesForNearest: NewPeerDependency[] = [];
+    let newPeerDependenciesForLatest: NewPeerDependency[] = [];
+    let newPeerDependenciesForLatestCompatible: NewPeerDependency[] = [];
     const warnings: string[] = [];
 
     if (!installedMeta) {
@@ -303,7 +565,8 @@ export async function analyzeDependency(
         installedVersion,
         targetReactVersion,
         metadata,
-        registry
+        registry,
+        includePrerelease
       );
 
       latestCompatibleVersion = await findLatestCompatibleVersion(
@@ -311,40 +574,108 @@ export async function analyzeDependency(
         installedVersion,
         targetReactVersion,
         metadata,
-        registry
+        registry,
+        includePrerelease
       );
 
       if (nearestCompatibleVersion) {
-        requiredUpgradesForNearest = await analyzeRequiredUpgrades(
+        const requirements = await analyzeTargetRequirements(
           packageName,
           nearestCompatibleVersion,
           projectDependencies,
           metadata,
           registry
         );
+        requiredUpgradesForNearest = requirements.upgrades;
+        newPeerDependenciesForNearest = requirements.newPeerDependencies;
       }
 
       if (latestCompatibleVersion) {
-        requiredUpgradesForLatestCompatible = await analyzeRequiredUpgrades(
+        const requirements = await analyzeTargetRequirements(
           packageName,
           latestCompatibleVersion,
           projectDependencies,
           metadata,
           registry
         );
+        requiredUpgradesForLatestCompatible = requirements.upgrades;
+        newPeerDependenciesForLatestCompatible = requirements.newPeerDependencies;
       }
 
       if (latestVersion !== 'unknown') {
-        requiredUpgradesForLatest = await analyzeRequiredUpgrades(
+        const requirements = await analyzeTargetRequirements(
           packageName,
           latestVersion,
           projectDependencies,
           metadata,
           registry
         );
+        requiredUpgradesForLatest = requirements.upgrades;
+        newPeerDependenciesForLatest = requirements.newPeerDependencies;
       }
     } else if (status === 'compatible' && latestVersionStatus === 'compatible') {
       latestCompatibleVersion = latestVersion;
+    }
+
+    const nearestCompatibleImpact = getVersionImpact(installedVersion, nearestCompatibleVersion);
+    const latestCompatibleImpact = getVersionImpact(installedVersion, latestCompatibleVersion);
+    const latestVersionImpact = getVersionImpact(installedVersion, latestVersion);
+
+    const nearestCompatibleDocsUrl = nearestCompatibleVersion
+      ? getNpmVersionUrl(packageName, nearestCompatibleVersion)
+      : null;
+    const latestCompatibleDocsUrl = latestCompatibleVersion
+      ? getNpmVersionUrl(packageName, latestCompatibleVersion)
+      : null;
+    const latestVersionDocsUrl =
+      latestVersion !== 'unknown' ? getNpmVersionUrl(packageName, latestVersion) : null;
+
+    let nearestCompatibleNodeRange: string | null = null;
+    let nearestCompatibleNodeCompatible: boolean | null = null;
+    let latestCompatibleNodeRange: string | null = null;
+    let latestCompatibleNodeCompatible: boolean | null = null;
+
+    if (checkEngines && status === 'incompatible') {
+      const targets = Array.from(
+        new Set(
+          [nearestCompatibleVersion, latestCompatibleVersion].filter((version): version is string =>
+            Boolean(version)
+          )
+        )
+      );
+
+      const engineResults = await Promise.all(
+        targets.map(async version => ({
+          version,
+          ...(await getEngineInfo(packageName, version, registry)),
+        }))
+      );
+
+      const engineByVersion = new Map(engineResults.map(result => [result.version, result]));
+
+      if (nearestCompatibleVersion) {
+        const info = engineByVersion.get(nearestCompatibleVersion);
+        nearestCompatibleNodeRange = info?.nodeRange ?? null;
+        nearestCompatibleNodeCompatible = info?.nodeCompatible ?? null;
+      }
+
+      if (latestCompatibleVersion) {
+        const info = engineByVersion.get(latestCompatibleVersion);
+        latestCompatibleNodeRange = info?.nodeRange ?? null;
+        latestCompatibleNodeCompatible = info?.nodeCompatible ?? null;
+      }
+
+      for (const result of engineResults) {
+        if (result.nodeCompatible === false) {
+          warnings.push(
+            `Target ${result.version} requires Node ${result.nodeRange}, current Node is ${process.versions.node}.`
+          );
+        } else if (result.error) {
+          warnings.push(
+            `Could not check the Node engine requirement for target ${result.version}: ${result.error}`
+          );
+        }
+      }
     }
 
     return {
@@ -352,6 +683,7 @@ export async function analyzeDependency(
       declaredRange,
       installedVersion,
       versionSource,
+      kind: 'library',
       status,
       supportedReactRange: reactPeerDep || null,
       nearestCompatibleVersion,
@@ -359,12 +691,25 @@ export async function analyzeDependency(
       latestVersion,
       latestSupportedReactRange,
       latestVersionStatus,
+      nearestCompatibleImpact,
+      latestCompatibleImpact,
+      latestVersionImpact,
+      nearestCompatibleDocsUrl,
+      latestCompatibleDocsUrl,
+      latestVersionDocsUrl,
+      nearestCompatibleNodeRange,
+      nearestCompatibleNodeCompatible,
+      latestCompatibleNodeRange,
+      latestCompatibleNodeCompatible,
       homepageUrl,
       repositoryUrl,
       dependencyType,
       requiredUpgradesForNearest,
       requiredUpgradesForLatest,
       requiredUpgradesForLatestCompatible,
+      newPeerDependenciesForNearest,
+      newPeerDependenciesForLatest,
+      newPeerDependenciesForLatestCompatible,
       warnings,
     };
   } catch (error) {
@@ -375,6 +720,7 @@ export async function analyzeDependency(
       declaredRange,
       installedVersion,
       versionSource,
+      kind: 'library',
       status: 'unknown',
       supportedReactRange: null,
       nearestCompatibleVersion: null,
@@ -388,6 +734,9 @@ export async function analyzeDependency(
       requiredUpgradesForNearest: [],
       requiredUpgradesForLatest: [],
       requiredUpgradesForLatestCompatible: [],
+      newPeerDependenciesForNearest: [],
+      newPeerDependenciesForLatest: [],
+      newPeerDependenciesForLatestCompatible: [],
       warnings: [message],
     };
   }

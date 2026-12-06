@@ -7,6 +7,8 @@ export * from './concurrency.js';
 export * from './companions.js';
 export * from './review.js';
 export * from './package-urls.js';
+export * from './frameworks.js';
+export * from './types-packages.js';
 export * from './output.js';
 export * from './prompts.js';
 export * from './upgrader.js';

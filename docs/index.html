@@ -60,6 +60,7 @@
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "react-compat-check",
+        "softwareVersion": "1.2.0",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
         "description": "Check React dependency compatibility and upgrade safely.",
@@ -178,7 +179,7 @@
         <div class="hero-copy reveal">
           <div class="eyebrow">
             <span class="status-dot" aria-hidden="true"></span>
-            <span>v1.1.0</span>
+            <span>v1.2.0</span>
             <span class="eyebrow-sep" aria-hidden="true"></span>
             <span>Node 18+</span>
             <span class="eyebrow-sep" aria-hidden="true"></span>
@@ -335,7 +336,7 @@
             <h3>Compatibility matrix at a glance</h3>
             <p>
               See installed versions, declared React peer ranges, and both nearest and latest
-              compatible targets in one readable report.
+              compatible targets with patch/minor/major labels and npm links.
             </p>
             <span class="feature-tag">Responsive terminal UI</span>
           </article>
@@ -346,8 +347,8 @@
             </span>
             <h3>Safe by default</h3>
             <p>
-              Never silently jump to a release that does not support your target React version. If
-              the metadata is ambiguous, the tool says so.
+              Never silently jump to a release that does not support your target React version. Node
+              engine requirements and ambiguous metadata are surfaced before install.
             </p>
             <span class="feature-tag">Latest compatible, not just latest</span>
           </article>
@@ -834,8 +835,20 @@
             <span>Report-only JSON output for automation.</span>
           </div>
           <div class="option">
+            <code>--strict</code>
+            <span>Fail CI on warnings, unknown checks, or manual reviews.</span>
+          </div>
+          <div class="option">
             <code>--include-dev</code>
-            <span>Include devDependencies in the scan.</span>
+            <span>Include devDependencies and React type definitions.</span>
+          </div>
+          <div class="option">
+            <code>--include-prerelease</code>
+            <span>Allow prerelease React versions and package targets.</span>
+          </div>
+          <div class="option">
+            <code>--no-engine-check</code>
+            <span>Skip Node engine checks for suggested targets.</span>
           </div>
           <div class="option">
             <code>--path &lt;dir&gt;</code>
