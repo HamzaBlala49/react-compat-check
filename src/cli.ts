@@ -1,0 +1,86 @@
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { Command, Option } from 'commander';
+import { displayError } from './ui/messages.js';
+import { ExitCode, type CLIOptions, type FixMode } from './types/index.js';
+
+const require = createRequire(import.meta.url);
+const packageJson = require('../package.json') as { version: string };
+
+export function createProgram(): Command {
+  const program = new Command();
+
+  program
+    .name('react-compat-check')
+    .description('Check React dependency compatibility for your project')
+    .version(packageJson.version)
+    .showHelpAfterError()
+    .option('--react <version>', 'Target React version (e.g., 18, 18.2.0, 19)')
+    .option('--include-dev', 'Include devDependencies in analysis', false)
+    .option('--include-optional', 'Include optionalDependencies in analysis', false)
+    .option('--json', 'Output results as JSON (machine-readable)', false)
+    .addOption(
+      new Option('--fix <mode>', 'Auto-fix mode: nearest, latest, or none').choices([
+        'nearest',
+        'latest',
+        'none',
+      ])
+    )
+    .option('--concurrency <number>', 'Maximum concurrent registry requests', '8')
+    .option('--no-cache', 'Disable the registry disk cache')
+    .option('--refresh', 'Ignore cached registry metadata and fetch fresh data', false)
+    .option('--compact', 'Print one line per package instead of a table', false)
+    .option('--no-ai-prompt', 'Hide the AI review prompt for packages needing manual review')
+    .option('--path <directory>', 'Project directory to analyze', process.cwd())
+    .addHelpText(
+      'after',
+      `
+Examples:
+  $ npx react-compat-check
+  $ npx react-compat-check --react 19
+  $ npx react-compat-check --react 19 --include-dev
+  $ npx react-compat-check --react 19 --json
+  $ npx react-compat-check --react 19 --fix=nearest
+  $ npx react-compat-check --react 19 --fix=latest
+`
+    )
+    .action(async opts => {
+      const options: CLIOptions = {
+        react: opts.react,
+        includeDev: Boolean(opts.includeDev),
+        includeOptional: Boolean(opts.includeOptional),
+        json: Boolean(opts.json),
+        fix: opts.fix as FixMode | undefined,
+        concurrency: Number.parseInt(opts.concurrency, 10),
+        cache: opts.cache !== false,
+        refresh: Boolean(opts.refresh),
+        compact: Boolean(opts.compact),
+        aiPrompt: opts.aiPrompt !== false,
+        projectPath: resolve(opts.path || process.cwd()),
+      };
+
+      try {
+        const { run } = await import('./run.js');
+        process.exitCode = await run(options);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+
+        if (options.json) {
+          process.stdout.write(`${JSON.stringify({ error: message })}\n`);
+        } else {
+          displayError(message);
+        }
+
+        process.exitCode = ExitCode.ERROR;
+      }
+    });
+
+  return program;
+}
+
+/**
+ * Parse CLI arguments and execute the command.
+ */
+export async function main(argv: string[] = process.argv): Promise<void> {
+  await createProgram().parseAsync(argv);
+}

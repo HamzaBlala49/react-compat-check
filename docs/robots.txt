@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://hamzablala49.github.io/react-compat-check/sitemap.xml

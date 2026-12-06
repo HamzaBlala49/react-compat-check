@@ -1,151 +1,233 @@
-import { spawn } from 'child_process';
+import { spawn } from 'node:child_process';
 import chalk from 'chalk';
 import {
   readPackageJson,
   writePackageJson,
   detectPackageManager,
   getInstallCommand,
+  getInstallInvocation,
 } from './package-parser.js';
+import { mergeRequiredUpgrades } from './companions.js';
 import type {
   UpgradeSelection,
   DependencyAnalysis,
   FixMode,
   RequiredUpgrade,
+  DependencyType,
+  PackageJson,
 } from '../types/index.js';
 
 /**
- * Apply automatic fix mode to all incompatible dependencies
+ * Apply automatic fix mode to all incompatible dependencies.
+ * Packages without a compatible target are skipped instead of falling back
+ * to an unverified latest release.
  */
 export function applyFixMode(
   incompatibleDeps: DependencyAnalysis[],
   fixMode: FixMode
 ): UpgradeSelection[] {
-  if (fixMode === 'none') {
-    return incompatibleDeps.map(dep => ({
-      packageName: dep.name,
-      action: 'skip',
-      targetVersion: null,
-    }));
-  }
-
   return incompatibleDeps.map(dep => {
-    if (fixMode === 'nearest' && dep.nearestCompatibleVersion) {
+    if (fixMode === 'none') {
       return {
         packageName: dep.name,
-        action: 'nearest-compatible' as const,
-        targetVersion: dep.nearestCompatibleVersion,
+        action: 'skip',
+        targetVersion: null,
       };
     }
 
-    if (fixMode === 'latest') {
+    const targetVersion =
+      fixMode === 'nearest' ? dep.nearestCompatibleVersion : dep.latestCompatibleVersion;
+
+    if (!targetVersion) {
       return {
         packageName: dep.name,
-        action: 'latest' as const,
-        targetVersion: dep.latestVersion,
+        action: 'skip' as const,
+        targetVersion: null,
       };
     }
 
-    // Default to latest if nearest not available
     return {
       packageName: dep.name,
-      action: 'latest' as const,
-      targetVersion: dep.latestVersion,
+      action: fixMode === 'nearest' ? ('nearest-compatible' as const) : ('latest' as const),
+      targetVersion,
     };
   });
 }
 
 /**
- * Collect all companion upgrades from selected packages
- * Uses the correct companion list based on whether nearest or latest was selected
+ * Collect all companion upgrades from selected packages.
+ * Uses the companion list that matches the selected target strategy.
  */
 export function collectCompanionUpgrades(
   selections: UpgradeSelection[],
   allDeps: DependencyAnalysis[]
 ): RequiredUpgrade[] {
   const companionUpgrades: RequiredUpgrade[] = [];
-  const seen = new Set<string>();
 
   for (const selection of selections) {
-    if (selection.action === 'skip') continue;
+    if (selection.action === 'skip') {
+      continue;
+    }
 
     const dep = allDeps.find(d => d.name === selection.packageName);
-    if (!dep) continue;
+    if (!dep) {
+      continue;
+    }
 
-    // Choose the correct companion upgrades based on the selected action
     const upgrades =
       selection.action === 'nearest-compatible'
         ? dep.requiredUpgradesForNearest
-        : dep.requiredUpgradesForLatest;
+        : dep.requiredUpgradesForLatestCompatible;
 
     for (const upgrade of upgrades) {
-      if (!seen.has(upgrade.name)) {
-        seen.add(upgrade.name);
-        companionUpgrades.push(upgrade);
-      }
+      companionUpgrades.push({
+        ...upgrade,
+        requiredBy: upgrade.requiredBy?.length ? upgrade.requiredBy : [selection.packageName],
+      });
     }
   }
 
-  return companionUpgrades;
+  return mergeRequiredUpgrades(companionUpgrades);
+}
+
+export interface UpdatePackageJsonResult {
+  updatedPackages: string[];
+  skippedPackages: string[];
+}
+
+export interface ApplyUpgradesResult {
+  success: boolean;
+  updatedPackages: string[];
+  skippedPackages: string[];
+}
+
+const NON_REGISTRY_RANGE = /^(workspace|file|link|portal|patch|git|ssh|https?):/i;
+
+function isRegistryRange(range: string | undefined): boolean {
+  return !range || !NON_REGISTRY_RANGE.test(range);
 }
 
 /**
- * Update package.json with new versions (including companion packages)
+ * Preserve the user's existing version prefix style where possible.
+ */
+function formatNewVersion(existingRange: string | undefined, targetVersion: string): string {
+  if (!existingRange) {
+    return `^${targetVersion}`;
+  }
+
+  if (existingRange.startsWith('~')) {
+    return `~${targetVersion}`;
+  }
+
+  if (!existingRange.startsWith('^') && !existingRange.startsWith('~')) {
+    const isPlainVersion = /^\d/.test(existingRange);
+    if (isPlainVersion) {
+      return targetVersion;
+    }
+  }
+
+  return `^${targetVersion}`;
+}
+
+function setDependencyVersion(
+  packageJson: PackageJson,
+  packageName: string,
+  version: string,
+  preferredType?: DependencyType
+): void {
+  const sections: Array<[DependencyType, Record<string, string> | undefined]> = [
+    ['dependencies', packageJson.dependencies],
+    ['devDependencies', packageJson.devDependencies],
+    ['optionalDependencies', packageJson.optionalDependencies],
+  ];
+
+  const ordered = preferredType
+    ? [
+        ...sections.filter(([type]) => type === preferredType),
+        ...sections.filter(([type]) => type !== preferredType),
+      ]
+    : sections;
+
+  for (const [, section] of ordered) {
+    if (section && packageName in section) {
+      section[packageName] = version;
+      return;
+    }
+  }
+}
+
+/**
+ * Update package.json with new versions (including companion packages).
  */
 export async function updatePackageJson(
   selections: UpgradeSelection[],
   allDeps: DependencyAnalysis[],
-  includeCompanions: boolean = true
-): Promise<void> {
-  const packageJson = await readPackageJson();
+  includeCompanions: boolean = true,
+  projectPath: string = process.cwd()
+): Promise<UpdatePackageJsonResult> {
+  const packageJson = await readPackageJson(projectPath);
   const upgrades = selections.filter(s => s.action !== 'skip' && s.targetVersion);
+  const updated = new Set<string>();
+  const skipped = new Set<string>();
 
-  // Update main packages
   for (const upgrade of upgrades) {
     const dep = allDeps.find(d => d.name === upgrade.packageName);
-    if (!dep || !upgrade.targetVersion) continue;
-
-    const newVersion = `^${upgrade.targetVersion}`;
-
-    // Update the correct dependency section
-    switch (dep.dependencyType) {
-      case 'dependencies':
-        if (packageJson.dependencies) {
-          packageJson.dependencies[upgrade.packageName] = newVersion;
-        }
-        break;
-      case 'devDependencies':
-        if (packageJson.devDependencies) {
-          packageJson.devDependencies[upgrade.packageName] = newVersion;
-        }
-        break;
-      case 'optionalDependencies':
-        if (packageJson.optionalDependencies) {
-          packageJson.optionalDependencies[upgrade.packageName] = newVersion;
-        }
-        break;
+    if (!dep || !upgrade.targetVersion) {
+      skipped.add(upgrade.packageName);
+      continue;
     }
+
+    const currentRange =
+      packageJson[dep.dependencyType]?.[upgrade.packageName] ??
+      packageJson.dependencies?.[upgrade.packageName] ??
+      packageJson.devDependencies?.[upgrade.packageName] ??
+      packageJson.optionalDependencies?.[upgrade.packageName];
+
+    if (!isRegistryRange(currentRange)) {
+      skipped.add(upgrade.packageName);
+      console.log(
+        chalk.yellow(`  Skipping ${upgrade.packageName}: non-registry range "${currentRange}"`)
+      );
+      continue;
+    }
+
+    const newVersion = formatNewVersion(currentRange, upgrade.targetVersion);
+    setDependencyVersion(packageJson, upgrade.packageName, newVersion, dep.dependencyType);
+    updated.add(upgrade.packageName);
   }
 
-  // Update companion packages if requested
   if (includeCompanions) {
-    const companionUpgrades = collectCompanionUpgrades(selections, allDeps);
+    const appliedMainPackages = new Set(updated);
+    const companionSelections = selections.filter(
+      selection => selection.action !== 'skip' && appliedMainPackages.has(selection.packageName)
+    );
+    const companionUpgrades = collectCompanionUpgrades(companionSelections, allDeps);
+    const appliedCompanions: RequiredUpgrade[] = [];
 
     for (const companion of companionUpgrades) {
-      // Find where the companion package is currently located
-      if (packageJson.dependencies?.[companion.name]) {
-        packageJson.dependencies[companion.name] = companion.requiredVersion;
-      } else if (packageJson.devDependencies?.[companion.name]) {
-        packageJson.devDependencies[companion.name] = companion.requiredVersion;
-      } else if (packageJson.optionalDependencies?.[companion.name]) {
-        packageJson.optionalDependencies[companion.name] = companion.requiredVersion;
+      const currentRange =
+        packageJson.dependencies?.[companion.name] ??
+        packageJson.devDependencies?.[companion.name] ??
+        packageJson.optionalDependencies?.[companion.name];
+
+      if (!isRegistryRange(currentRange)) {
+        skipped.add(companion.name);
+        console.log(
+          chalk.yellow(`  Skipping ${companion.name}: non-registry range "${currentRange}"`)
+        );
+        continue;
       }
+
+      setDependencyVersion(packageJson, companion.name, companion.requiredVersion);
+      appliedCompanions.push(companion);
+      updated.add(companion.name);
     }
 
-    if (companionUpgrades.length > 0) {
+    if (appliedCompanions.length > 0) {
       console.log(
-        chalk.magenta(`  Also updating ${companionUpgrades.length} companion package(s):`)
+        chalk.magenta(`  Also updating ${appliedCompanions.length} companion package(s):`)
       );
-      for (const companion of companionUpgrades) {
+      for (const companion of appliedCompanions) {
         console.log(
           chalk.dim(
             `    ${companion.name}: ${companion.currentVersion} → ${companion.requiredVersion}`
@@ -155,26 +237,33 @@ export async function updatePackageJson(
     }
   }
 
-  await writePackageJson(packageJson);
-  console.log(chalk.green('✓ Updated package.json'));
+  if (updated.size > 0) {
+    await writePackageJson(packageJson, projectPath);
+    console.log(chalk.green('✓ Updated package.json'));
+  }
+
+  return {
+    updatedPackages: Array.from(updated),
+    skippedPackages: Array.from(skipped),
+  };
 }
 
 /**
- * Run the package manager install command
+ * Run the package manager install command.
  */
-export async function runInstall(): Promise<boolean> {
-  const packageManager = await detectPackageManager();
-  const installCommand = getInstallCommand(packageManager);
+export async function runInstall(projectPath: string = process.cwd()): Promise<boolean> {
+  const packageManager = await detectPackageManager(projectPath);
+  const invocation = getInstallInvocation(packageManager);
 
   console.log();
-  console.log(chalk.blue(`Running: ${installCommand}`));
+  console.log(chalk.blue(`Running: ${getInstallCommand(packageManager)}`));
   console.log();
 
   return new Promise(resolve => {
-    const [cmd, ...args] = installCommand.split(' ');
-    const child = spawn(cmd, args, {
+    const command = process.platform === 'win32' ? `${invocation.command}.cmd` : invocation.command;
+    const child = spawn(command, invocation.args, {
       stdio: 'inherit',
-      shell: true,
+      cwd: projectPath,
     });
 
     child.on('close', code => {
@@ -197,25 +286,46 @@ export async function runInstall(): Promise<boolean> {
 }
 
 /**
- * Apply upgrades and run install
+ * Apply upgrades and run install.
  */
 export async function applyUpgrades(
   selections: UpgradeSelection[],
   allDeps: DependencyAnalysis[],
-  includeCompanions: boolean = true
-): Promise<boolean> {
+  includeCompanions: boolean = true,
+  projectPath: string = process.cwd()
+): Promise<ApplyUpgradesResult> {
   const upgrades = selections.filter(s => s.action !== 'skip');
 
   if (upgrades.length === 0) {
     console.log(chalk.yellow('No upgrades to apply.'));
-    return true;
+    return { success: true, updatedPackages: [], skippedPackages: [] };
   }
 
   try {
-    await updatePackageJson(selections, allDeps, includeCompanions);
-    return await runInstall();
+    const updateResult = await updatePackageJson(
+      selections,
+      allDeps,
+      includeCompanions,
+      projectPath
+    );
+
+    if (updateResult.updatedPackages.length === 0) {
+      return {
+        success: true,
+        updatedPackages: [],
+        skippedPackages: updateResult.skippedPackages,
+      };
+    }
+
+    const installSuccess = await runInstall(projectPath);
+
+    return {
+      success: installSuccess,
+      updatedPackages: updateResult.updatedPackages,
+      skippedPackages: updateResult.skippedPackages,
+    };
   } catch (error) {
     console.error(chalk.red(`Failed to apply upgrades: ${(error as Error).message}`));
-    return false;
+    return { success: false, updatedPackages: [], skippedPackages: [] };
   }
 }

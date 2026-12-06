@@ -90,6 +90,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Verify published package contents
+        run: npm run pack:check
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -118,6 +121,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Run unit tests on Node ${{ matrix.node-version }}
+        run: npm test
 
       - name: Test CLI help
         run: node dist/index.js --help

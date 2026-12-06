@@ -1,16 +1,17 @@
 {
   "name": "react-compat-check",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "CLI tool to check React dependency compatibility and upgrade packages",
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "dist/lib.js",
+  "types": "dist/lib.d.ts",
   "bin": {
     "react-compat-check": "./dist/index.js"
   },
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
+    "build": "tsc -p tsconfig.build.json",
+    "postbuild": "node -e \"require('node:fs').chmodSync('dist/index.js', 0o755)\"",
+    "dev": "tsc -p tsconfig.build.json --watch",
     "start": "node dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -20,6 +21,7 @@
     "format": "prettier --write \"src/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\"",
     "typecheck": "tsc --noEmit",
+    "pack:check": "npm pack --dry-run",
     "prepare": "husky",
     "prepublishOnly": "npm run build"
   },
@@ -43,11 +45,10 @@
   },
   "dependencies": {
     "chalk": "^5.3.0",
-    "cli-table3": "^0.6.5",
     "commander": "^12.1.0",
     "inquirer": "^9.3.7",
-    "semver": "^7.6.3",
-    "undici": "^6.21.0"
+    "ora": "^8.2.0",
+    "semver": "^7.6.3"
   },
   "devDependencies": {
     "@types/inquirer": "^9.0.7",
