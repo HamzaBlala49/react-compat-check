@@ -108,6 +108,11 @@ export interface CLIOptions {
   dryRun: boolean;
   deep: boolean;
   deepDepth: number;
+  workspaces: boolean;
+  workspace?: string;
+  installPath?: string;
+  workspaceName?: string;
+  workspacePath?: string;
   projectPath: string;
 }
 
@@ -255,6 +260,35 @@ export interface AnalysisResult {
   hasIncompatible: boolean;
   hasUnknown: boolean;
   warnings: AnalysisWarning[];
+}
+
+/**
+ * A package in a monorepo workspace
+ */
+export interface WorkspacePackage {
+  name: string;
+  relativePath: string;
+  absolutePath: string;
+}
+
+/**
+ * Analysis result for one workspace package
+ */
+export interface WorkspaceAnalysis {
+  workspace: WorkspacePackage;
+  result: AnalysisResult;
+}
+
+/**
+ * Aggregated result for all selected workspaces
+ */
+export interface WorkspacesAnalysisResult {
+  rootPath: string;
+  targetReactVersion: string;
+  workspaces: WorkspaceAnalysis[];
+  hasIncompatible: boolean;
+  hasUnknown: boolean;
+  warnings: string[];
 }
 
 /**

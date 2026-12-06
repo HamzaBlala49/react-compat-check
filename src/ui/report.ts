@@ -17,6 +17,7 @@ export interface ReportOptions {
   interactive?: boolean;
   showNextSteps?: boolean;
   aiPrompt?: boolean;
+  workspaceLabel?: string;
 }
 
 type Style = (value: string) => string;
@@ -546,6 +547,9 @@ export function renderReport(result: AnalysisResult, options: ReportOptions = {}
     : (result.currentReactRange ?? chalk.dim('not found'));
 
   lines.push(chalk.bold('React Compatibility Report'));
+  if (options.workspaceLabel) {
+    lines.push(`Workspace ${chalk.bold(options.workspaceLabel)}`);
+  }
   lines.push(
     `Current React ${currentReact} ${chalk.dim(symbols.arrow)} Target ${chalk.cyan(
       result.targetReactVersion

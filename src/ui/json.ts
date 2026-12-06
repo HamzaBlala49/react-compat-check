@@ -3,6 +3,11 @@ import type { AnalysisResult, CompatibilityStatus, DependencyAnalysis } from '..
 
 const JSON_SCHEMA_VERSION = 2;
 
+export interface JsonReportOptions {
+  workspace?: { name: string; path: string };
+  rootPath?: string;
+}
+
 function sortDependencies(dependencies: DependencyAnalysis[]): DependencyAnalysis[] {
   const order: Record<CompatibilityStatus, number> = {
     incompatible: 0,
@@ -85,7 +90,10 @@ function serializeDependency(dep: DependencyAnalysis): Record<string, unknown> {
 /**
  * Build the machine-readable report object.
  */
-export function buildJsonReport(result: AnalysisResult): Record<string, unknown> {
+export function buildJsonReport(
+  result: AnalysisResult,
+  options: JsonReportOptions = {}
+): Record<string, unknown> {
   const dependencies = sortDependencies(result.dependencies);
   const incompatible = dependencies.filter(dep => dep.status === 'incompatible');
   const withRequiredUpgrades = dependencies.filter(
@@ -116,6 +124,8 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
   return {
     schemaVersion: JSON_SCHEMA_VERSION,
     targetReactVersion: result.targetReactVersion,
+    ...(options.workspace ? { workspace: options.workspace } : {}),
+    ...(options.rootPath ? { rootPath: options.rootPath } : {}),
     nodeVersion: result.nodeVersion ?? null,
     lockfile: result.lockfile ?? null,
     currentReact: {
@@ -171,6 +181,6 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
 /**
  * Output analysis results as JSON.
  */
-export function outputJson(result: AnalysisResult): void {
-  console.log(JSON.stringify(buildJsonReport(result), null, 2));
+export function outputJson(result: AnalysisResult, options: JsonReportOptions = {}): void {
+  console.log(JSON.stringify(buildJsonReport(result, options), null, 2));
 }

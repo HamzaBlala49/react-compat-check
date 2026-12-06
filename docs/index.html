@@ -6,7 +6,7 @@
     <title>react-compat-check — Ship React upgrades with confidence</title>
     <meta
       name="description"
-      content="Scan React dependencies, detect incompatible peer ranges, and upgrade to the safest compatible release. Companion checks, CI-ready JSON, and AI-ready review prompts."
+      content="Scan React dependencies, detect incompatible peer ranges, and upgrade to the safest compatible release. Single projects or monorepos, CI-ready JSON, and AI-ready review prompts."
     />
     <meta name="theme-color" content="#080b10" />
     <meta name="color-scheme" content="dark" />
@@ -22,7 +22,7 @@
     <meta property="og:title" content="react-compat-check — Ship React upgrades with confidence" />
     <meta
       property="og:description"
-      content="Find out which React dependencies break before you upgrade. Safe compatible targets, companion checks, and AI-ready review prompts."
+      content="Find out which React dependencies break before you upgrade. Safe compatible targets, monorepo workspace scans, companion checks, and AI-ready review prompts."
     />
     <meta property="og:url" content="https://hamzablala49.github.io/react-compat-check/" />
     <meta
@@ -39,7 +39,7 @@
     <meta name="twitter:title" content="react-compat-check — Ship React upgrades with confidence" />
     <meta
       name="twitter:description"
-      content="Find out which React dependencies break before you upgrade. Safe compatible targets, companion checks, and AI-ready review prompts."
+      content="Find out which React dependencies break before you upgrade. Safe compatible targets, monorepo workspace scans, companion checks, and AI-ready review prompts."
     />
     <meta
       name="twitter:image"
@@ -60,7 +60,7 @@
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "react-compat-check",
-        "softwareVersion": "1.3.0",
+        "softwareVersion": "1.4.0",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
         "description": "Check React dependency compatibility and upgrade safely.",
@@ -112,6 +112,12 @@
         <path
           d="M8 3H6a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h2M16 3h2a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-2"
         />
+      </symbol>
+      <symbol id="icon-grid" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
       </symbol>
       <symbol id="icon-terminal" viewBox="0 0 24 24">
         <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -179,7 +185,7 @@
         <div class="hero-copy reveal">
           <div class="eyebrow">
             <span class="status-dot" aria-hidden="true"></span>
-            <span>v1.3.0</span>
+            <span>v1.4.0</span>
             <span class="eyebrow-sep" aria-hidden="true"></span>
             <span>Node 18+</span>
             <span class="eyebrow-sep" aria-hidden="true"></span>
@@ -193,8 +199,8 @@
 
           <p class="lede">
             Know exactly which dependencies break before you upgrade React. Scan peer ranges, find
-            the safest compatible release, and move companion packages together — all from one
-            command.
+            the safest compatible release, and move companion packages together — for one app or an
+            entire monorepo, from one command.
           </p>
 
           <div class="hero-actions">
@@ -233,6 +239,9 @@
             </li>
             <li>
               <svg class="icon" aria-hidden="true"><use href="#icon-check" /></svg> Safe by default
+            </li>
+            <li>
+              <svg class="icon" aria-hidden="true"><use href="#icon-check" /></svg> Monorepo-ready
             </li>
             <li>
               <svg class="icon" aria-hidden="true"><use href="#icon-check" /></svg> MIT licensed
@@ -401,6 +410,19 @@
             </p>
             <span class="feature-tag">Automate with confidence</span>
           </article>
+
+          <article class="feature-card feature-card-wide reveal">
+            <span class="feature-icon">
+              <svg class="icon" aria-hidden="true"><use href="#icon-grid" /></svg>
+            </span>
+            <h3>Monorepo-aware</h3>
+            <p>
+              Scan every workspace with <code>--workspaces</code>, drill into one with
+              <code>--workspace</code>, and apply fixes with a single install from the repo root.
+              Aggregate terminal and JSON reports keep large repositories readable.
+            </p>
+            <span class="feature-tag">npm · pnpm · yarn · bun</span>
+          </article>
         </div>
       </section>
 
@@ -430,7 +452,8 @@
             <h3>Scan compatibility</h3>
             <p>
               Exact installed versions come from <code>node_modules</code>; peer ranges come from
-              abbreviated npm metadata. Non-React packages are skipped.
+              abbreviated npm metadata. Non-React packages are skipped. Use <code>--workspaces</code>
+              to scan a monorepo.
             </p>
             <div class="mini-code">
               <span class="mini-code-green">✓</span> 17 React packages · 9 incompatible
@@ -663,6 +686,10 @@
                 pnpm / bun</span
               >
               <span
+                ><svg class="icon" aria-hidden="true"><use href="#icon-check" /></svg>
+                Monorepo-ready</span
+              >
+              <span
                 ><svg class="icon" aria-hidden="true"><use href="#icon-check" /></svg> MIT
                 licensed</span
               >
@@ -741,7 +768,8 @@
                 </button>
               </div>
               <p class="tab-note">
-                Run without installing. Add <code>--fix=nearest</code> when you are ready.
+                Run without installing. Add <code>--fix=nearest</code> when you are ready, or
+                <code>--workspaces</code> for a monorepo.
               </p>
             </div>
 
@@ -855,6 +883,14 @@
             <span>Scan installed transitive dependencies for React conflicts.</span>
           </div>
           <div class="option">
+            <code>--workspaces</code>
+            <span>Check every workspace and print an aggregate report.</span>
+          </div>
+          <div class="option">
+            <code>--workspace &lt;name&gt;</code>
+            <span>Check one workspace by package name or relative path.</span>
+          </div>
+          <div class="option">
             <code>--dry-run</code>
             <span>Preview --fix changes without writing or installing.</span>
           </div>
@@ -916,6 +952,16 @@
             </div>
           </details>
           <details>
+            <summary>Does it support monorepos?</summary>
+            <div class="faq-answer">
+              Yes. Use <code>--workspaces</code> to scan every package declared in
+              <code>workspaces</code> or <code>pnpm-workspace.yaml</code> and get an aggregate
+              report. Use <code>--workspace &lt;name&gt;</code> for the full detailed report and
+              interactive flow in one workspace. Workspace fixes update each affected
+              <code>package.json</code> and run one install from the repo root.
+            </div>
+          </details>
+          <details>
             <summary>Can I preview an upgrade before changing files?</summary>
             <div class="faq-answer">
               Yes. Use <code>--fix=nearest --dry-run</code> to see the planned packages without
@@ -927,7 +973,8 @@
             <div class="faq-answer">
               Yes. Use <code>--json</code> for a machine-readable report and rely on exit codes:
               <code>0</code> for compatible or successful upgrades, <code>1</code> for remaining
-              incompatibilities, and <code>2</code> for runtime or install errors.
+              incompatibilities, and <code>2</code> for runtime or install errors. Combine
+              <code>--json --workspaces</code> for an aggregate monorepo report.
             </div>
           </details>
           <details>
@@ -944,7 +991,10 @@
         <span class="cta-glow" aria-hidden="true"></span>
         <span class="eyebrow-label">Ready when you are</span>
         <h2>Stop guessing. Check before you upgrade.</h2>
-        <p>One command tells you what breaks, what is safe, and what needs a human review.</p>
+        <p>
+          One command tells you what breaks, what is safe, and what needs a human review — in one
+          project or across every workspace.
+        </p>
         <div class="copy-command copy-command-center">
           <span class="command-prompt" aria-hidden="true">$</span>
           <code>npx react-compat-check --react 19</code>

@@ -340,7 +340,8 @@ export async function applyUpgrades(
   selections: UpgradeSelection[],
   allDeps: DependencyAnalysis[],
   includeCompanions: boolean = true,
-  projectPath: string = process.cwd()
+  projectPath: string = process.cwd(),
+  installPath: string = projectPath
 ): Promise<ApplyUpgradesResult> {
   const upgrades = selections.filter(s => s.action !== 'skip');
 
@@ -387,7 +388,7 @@ export async function applyUpgrades(
       };
     }
 
-    const installSuccess = await runInstall(projectPath);
+    const installSuccess = await runInstall(installPath);
 
     if (!installSuccess) {
       await restoreBackup();

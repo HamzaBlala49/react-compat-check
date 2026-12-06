@@ -12,6 +12,8 @@ export * from './types-packages.js';
 export * from './lockfile.js';
 export * from './transitive.js';
 export * from './peer-conflicts.js';
+export * from './workspaces.js';
+export * from './workspace-upgrader.js';
 export * from './output.js';
 export * from './prompts.js';
 export * from './upgrader.js';

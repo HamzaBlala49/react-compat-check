@@ -17,7 +17,7 @@ import {
   type RegistryOptions,
 } from './types/index.js';
 
-function validateOptions(options: CLIOptions): void {
+export function validateOptions(options: CLIOptions): void {
   if (options.json && options.fix) {
     throw new Error('--fix cannot be combined with --json; JSON output is report-only.');
   }
@@ -39,7 +39,7 @@ function validateOptions(options: CLIOptions): void {
   }
 }
 
-async function resolveTargetReactVersion(
+export async function resolveTargetReactVersion(
   options: CLIOptions,
   canPrompt: boolean,
   registryOptions: RegistryOptions
@@ -122,9 +122,17 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
   const strictFailure =
     options.strict && (result.hasUnknown || result.warnings.length > 0 || manualReviewNeeded > 0);
 
+  const workspaceInfo =
+    options.workspaceName && options.workspacePath
+      ? { name: options.workspaceName, path: options.workspacePath }
+      : undefined;
+
   if (options.json) {
     const { outputJson } = await import('./ui/json.js');
-    outputJson(result);
+    outputJson(result, {
+      workspace: workspaceInfo,
+      rootPath: options.installPath,
+    });
   } else {
     const { renderReport } = await import('./ui/report.js');
     console.log();
@@ -134,6 +142,7 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
         interactive: canPrompt && !options.fix,
         showNextSteps: !options.fix || options.fix === 'none',
         aiPrompt: options.aiPrompt,
+        workspaceLabel: workspaceInfo ? `${workspaceInfo.name} (${workspaceInfo.path})` : undefined,
       })
     );
     console.log();
@@ -256,7 +265,8 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
       selections,
       result.dependencies,
       true,
-      options.projectPath
+      options.projectPath,
+      options.installPath ?? options.projectPath
     );
 
     if (!applyResult.success) {
@@ -325,7 +335,8 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
     selections,
     result.dependencies,
     true,
-    options.projectPath
+    options.projectPath,
+    options.installPath ?? options.projectPath
   );
 
   if (!applyResult.success) {

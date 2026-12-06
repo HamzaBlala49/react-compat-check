@@ -85,6 +85,7 @@ const baseOptions: CLIOptions = {
   dryRun: false,
   deep: false,
   deepDepth: 4,
+  workspaces: false,
   projectPath: process.cwd(),
 };
 

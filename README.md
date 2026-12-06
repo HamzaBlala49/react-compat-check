@@ -30,6 +30,7 @@ It is a pre-flight check for dependencies, not a full migration tool. Use it bef
 - Opt-in `--deep` scan for transitive React conflicts
 - Peer dependency conflict detection between upgrade targets
 - `--dry-run` previews and automatic `package.json` restore when install fails
+- Monorepo support with `--workspaces`, single-workspace reports, aggregate output, and one root install
 - Machine-readable JSON output for CI, including `--strict` mode
 - Fast registry access: abbreviated npm metadata, gzip, bounded concurrency, retries, and a local cache
 - Interactive upgrades return exit code `0` only when the upgrade succeeds
@@ -108,6 +109,8 @@ The interactive picker lists stable releases. You can pass an exact prerelease w
 | `--deep`               | Scan installed transitive dependencies for React peer conflicts   |
 | `--deep-depth <n>`     | Maximum dependency depth for `--deep` (default: `4`)              |
 | `--dry-run`            | Preview `--fix` changes without writing or installing             |
+| `--workspaces`         | Analyze every workspace package from the monorepo root            |
+| `--workspace <name>`   | Analyze one workspace by package name or relative path            |
 | `--path <directory>`   | Project directory to analyze (default: current directory)         |
 | `-V, --version`        | Print the CLI version                                             |
 | `-h, --help`           | Display help with examples                                        |
@@ -146,6 +149,15 @@ npx react-compat-check --react 19 --deep --include-dev
 
 # Preview fixes without writing or installing
 npx react-compat-check --react 19 --fix=nearest --dry-run
+
+# Check every workspace in a monorepo
+npx react-compat-check --react 19 --workspaces
+
+# Check one workspace with the full detailed report
+npx react-compat-check --react 19 --workspace packages/app
+
+# Preview upgrades across all workspaces
+npx react-compat-check --react 19 --workspaces --fix=nearest --dry-run
 
 # Analyze another project directory
 npx react-compat-check --path ../my-app --react 19
@@ -504,21 +516,71 @@ When a package needs manual review, `manualReview` contains its reasons and docu
 
 With `--deep`, `transitiveDependencies` contains installed transitive React conflicts. `peerConflicts` contains incompatible peer ranges found between direct upgrade targets.
 
+When `--workspace <name>` is used, the single-project JSON also includes:
+
+```json
+{
+  "workspace": {
+    "name": "@acme/app",
+    "path": "packages/app"
+  },
+  "rootPath": "/repo"
+}
+```
+
+With `--json --workspaces`, the output is an aggregate report:
+
+```json
+{
+  "schemaVersion": 2,
+  "rootPath": "/repo",
+  "targetReactVersion": "19.2.0",
+  "summary": {
+    "workspaces": 2,
+    "compatible": 21,
+    "incompatible": 2,
+    "unknown": 0,
+    "graphConflicts": 1
+  },
+  "hasIncompatible": true,
+  "hasUnknown": false,
+  "warnings": [],
+  "workspaces": [
+    {
+      "name": "web",
+      "path": "apps/web",
+      "summary": {
+        "compatible": 9,
+        "incompatible": 2,
+        "unknown": 0,
+        "graphConflicts": 1
+      },
+      "report": {
+        "schemaVersion": 2
+      }
+    }
+  ]
+}
+```
+
+Each entry under `workspaces` contains the full single-project report in `report`, plus its own summary.
+
 ## How it works
 
 1. Reads your project's `package.json`.
-2. Reads installed packages from `node_modules` when available, or resolves versions from a supported lockfile as a fallback.
-3. Fetches npm metadata for React-related packages using the abbreviated packument format.
-4. Checks each package's `peerDependencies.react` (or `react-dom`) against the target React version.
-5. Finds the nearest and latest compatible versions, their patch/minor/major impact, version links, and Node engine requirements.
-6. Detects existing companion packages that need upgrading and peer dependencies that are missing from the project.
-7. With `--deep`, walks installed node_modules for transitive React peer conflicts.
-8. Detects peer range conflicts between direct upgrade targets.
-9. Checks `@types/react` and `@types/react-dom` major versions when `--include-dev` is enabled.
-10. Detects the framework in use and adds its official upgrade-guide link.
-11. Flags packages that need manual review when npm metadata cannot confirm support, and generates a copy-ready AI prompt.
-12. Displays the report and offers upgrade options.
-13. Updates `package.json` and runs the detected package manager's install command, restoring the file if install fails.
+2. With `--workspaces` or `--workspace`, detects workspace packages from `workspaces` or `pnpm-workspace.yaml` and selects all or one.
+3. Reads installed packages from `node_modules` when available, or resolves versions from a supported lockfile as a fallback.
+4. Fetches npm metadata for React-related packages using the abbreviated packument format.
+5. Checks each package's `peerDependencies.react` (or `react-dom`) against the target React version.
+6. Finds the nearest and latest compatible versions, their patch/minor/major impact, version links, and Node engine requirements.
+7. Detects existing companion packages that need upgrading and peer dependencies that are missing from the project.
+8. With `--deep`, walks installed node_modules for transitive React peer conflicts.
+9. Detects peer range conflicts between direct upgrade targets.
+10. Checks `@types/react` and `@types/react-dom` major versions when `--include-dev` is enabled.
+11. Detects the framework in use and adds its official upgrade-guide link.
+12. Flags packages that need manual review when npm metadata cannot confirm support, and generates a copy-ready AI prompt.
+13. Displays the report and offers upgrade options.
+14. Updates `package.json` (or every affected workspace `package.json`) and runs the detected package manager's install command, restoring files if install fails.
 
 ### Framework support
 
@@ -551,15 +613,75 @@ npx react-compat-check --react 19 --include-dev
 - Use `--fix=nearest` when the framework itself is incompatible. `--fix=latest` may propose a major framework upgrade.
 - This tool will not detect App Router, Server Component, async request API, caching behavior, or Node engine requirement changes. Check the Next.js upgrade guide for those.
 
-#### Monorepos
+### Monorepos and workspaces
 
-Run the tool from the package directory or point it at the package:
+Run the CLI from the monorepo root and let it discover workspace packages from:
+
+- The `workspaces` field in the root `package.json` (array form or `{ "packages": [...] }`).
+- The `packages` list in `pnpm-workspace.yaml`.
+
+Workspace patterns support `*`, `**`, and `!` exclusions. Complex glob features are not supported, and detection stops at 500 packages.
+
+#### Check every workspace
 
 ```bash
-npx react-compat-check --react 19 --path packages/my-app
+npx react-compat-check --react 19 --workspaces
 ```
 
-Hoisted `node_modules` directories are supported. `workspace:`, `file:`, `link:`, and other non-registry ranges are scanned but skipped during automatic upgrades.
+This prints one aggregate report with a per-workspace row and an **Attention needed** section for incompatible packages, transitive conflicts, and peer conflicts:
+
+```text
+Workspace Compatibility Report
+Root: /repo
+Target React 19.2.0
+
+✓ 24 compatible   ✗ 4 incompatible   ⚠ 1 graph conflict
+6 workspaces · 2 need attention
+
+WORKSPACE   PATH             COMPATIBLE  INCOMPATIBLE  UNKNOWN  GRAPH
+──────────  ───────────────  ──────────  ────────────  ───────  ─────
+web         apps/web                  9             2        0      1
+ui          packages/ui              12             0        0      0
+...
+
+Attention needed
+  web apps/web
+    ✗ react-select 5.8.0 → 5.9.0 / 5.10.2
+    ⚠ nested-widget 1.0.0 (transitive)
+```
+
+Use `--compact` for one line per workspace and `--json --workspaces` for an aggregate machine-readable report.
+
+#### Check one workspace
+
+```bash
+npx react-compat-check --react 19 --workspace packages/app
+# or by package name
+npx react-compat-check --react 19 --workspace @acme/app
+```
+
+`--workspace` uses the normal detailed report and keeps the interactive upgrade flow. It matches either the package name in `package.json` or the workspace path relative to the root. When a fix is applied, the workspace `package.json` is updated and install runs once at the monorepo root so hoisted dependencies stay consistent.
+
+#### Upgrade all workspaces
+
+```bash
+# Preview first
+npx react-compat-check --react 19 --workspaces --fix=nearest --dry-run
+
+# Apply
+npx react-compat-check --react 19 --workspaces --fix=nearest
+```
+
+`--workspaces` is deliberately non-interactive. The CLI:
+
+1. Analyzes each workspace sequentially while sharing the registry cache.
+2. Updates every affected workspace `package.json`.
+3. Runs one install from the monorepo root.
+4. Restores every changed `package.json` if the install fails.
+
+Use `--workspace <name>` when you want to review or confirm upgrades interactively.
+
+Hoisted `node_modules` directories are supported. `workspace:`, `file:`, `link:`, and other non-registry ranges are scanned but skipped during automatic upgrades. The CLI does not align shared dependency ranges across workspaces; it fixes each workspace against the target React version.
 
 ### Performance
 
@@ -571,6 +693,7 @@ Hoisted `node_modules` directories are supported. `workspace:`, `file:`, `link:`
 - Lockfile resolution is a local read and is used only when `node_modules` is missing.
 - When `node_modules` is present, packages without a React peer dependency are not fetched at all.
 - `--deep` walks installed packages locally; it does not make additional registry requests.
+- Workspaces are analyzed sequentially and share the registry cache, so repeated packages are fetched once.
 - Repeated runs are typically much faster than the first run.
 
 ## Package manager detection
@@ -609,6 +732,9 @@ The tool detects the package manager from:
 - `--fix=nearest` picks the lowest version that supports the target React version; `--fix=latest` may cross major versions. Prefer `nearest` for frameworks and review the diff.
 - `--fix` backs up `package.json` and restores it if install fails. Keep the project under version control anyway.
 - `--dry-run` requires `--fix=nearest` or `--fix=latest` and never writes or installs.
+- `--workspaces` is report/aggregate-fix mode only and does not run the interactive per-package flow; use `--workspace <name>` for that.
+- Workspace detection supports `workspaces` in `package.json`, `pnpm-workspace.yaml`, simple `*`/`**` patterns, and `!` exclusions. Complex glob syntax, workspace aliases, and cross-workspace dependency alignment are not handled.
+- Multi-workspace fixes update each workspace `package.json` and run one install at the monorepo root. All changed files are restored if that install fails.
 - Without `--strict`, unknown checks and warnings can still exit `0` if no **known** incompatibility was found. Use `--strict` for a hard CI gate.
 - Does not perform security, license, or vulnerability audits.
 - Compatibility is based on published peer dependency ranges. A package may work with a newer React version without declaring it yet.

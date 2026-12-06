@@ -41,6 +41,8 @@ export function createProgram(): Command {
     .option('--deep', 'Scan installed transitive dependencies for React peer conflicts', false)
     .option('--deep-depth <number>', 'Maximum dependency depth for --deep', '4')
     .option('--dry-run', 'Show planned --fix changes without writing or installing', false)
+    .option('--workspaces', 'Analyze all workspace packages', false)
+    .option('--workspace <name>', 'Analyze one workspace by package name or path')
     .option('--path <directory>', 'Project directory to analyze', process.cwd())
     .addHelpText(
       'after',
@@ -56,6 +58,8 @@ Examples:
   $ npx react-compat-check --react 19 --fix=nearest --dry-run
   $ npx react-compat-check --react 19 --deep --include-dev
   $ npx react-compat-check --react 19.0.0-rc.1 --include-prerelease
+  $ npx react-compat-check --react 19 --workspaces
+  $ npx react-compat-check --react 19 --workspace packages/app
 `
     )
     .action(async opts => {
@@ -76,12 +80,37 @@ Examples:
         deep: Boolean(opts.deep),
         deepDepth: Number.parseInt(opts.deepDepth, 10),
         dryRun: Boolean(opts.dryRun),
+        workspaces: Boolean(opts.workspaces),
+        workspace: opts.workspace,
         projectPath: resolve(opts.path || process.cwd()),
       };
 
       try {
-        const { run } = await import('./run.js');
-        process.exitCode = await run(options);
+        if (options.workspaces && options.workspace) {
+          throw new Error('--workspace cannot be combined with --workspaces.');
+        }
+
+        if (options.workspace) {
+          const { findWorkspaceRoot, selectWorkspaces } = await import('./utils/workspaces.js');
+          const rootPath = (await findWorkspaceRoot(options.projectPath)) ?? options.projectPath;
+          const selected = await selectWorkspaces(rootPath, {
+            name: options.workspace,
+          });
+          const workspace = selected[0];
+
+          options.projectPath = workspace.absolutePath;
+          options.installPath = rootPath;
+          options.workspaceName = workspace.name;
+          options.workspacePath = workspace.relativePath;
+        }
+
+        if (options.workspaces) {
+          const { runWorkspaces } = await import('./run-workspaces.js');
+          process.exitCode = await runWorkspaces(options);
+        } else {
+          const { run } = await import('./run.js');
+          process.exitCode = await run(options);
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
 
