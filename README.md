@@ -422,14 +422,20 @@ The tool detects the package manager from:
 
 - Only analyzes **direct dependencies** listed in `package.json`; transitive peer dependencies are not checked.
 - Only analyzes packages that declare `react` or `react-dom` as a peer dependency.
-- Uses the installed package's peer range when available; otherwise falls back to the declared range.
+- Uses the installed package's peer range when available; otherwise falls back to the lower bound of the declared range. It does **not** read `package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock` to resolve the installed version.
+- Uses the public npm registry (`registry.npmjs.org`) only. Private registries, authentication, proxies, and offline mode are not supported; private packages usually appear as warnings.
+- npm aliases (`npm:`), git URLs, tarballs, and `workspace:`/`file:`/`link:` ranges are not reliably analyzed unless installed metadata is available. Non-registry ranges are skipped during automatic upgrades.
 - Does not perform code analysis, AST parsing, or codemods.
 - Does not detect framework-specific breaking changes such as Next.js App Router / RSC changes, Remix data APIs, or Gatsby APIs. Follow the framework upgrade guide separately.
 - React Native projects can be scanned at the dependency level, but native code, runtime APIs, and native build behavior are not analyzed.
 - Does not check `engines.node`, TypeScript types, or `@types/react` compatibility.
 - Does not upgrade React itself; the target React version is only used for compatibility checking.
-- `workspace:`, `file:`, `link:`, and other non-registry ranges are skipped during upgrades instead of being rewritten.
-- Companion analysis uses the ranges declared in `package.json`, not necessarily the exact installed companion version.
+- Companion analysis uses the ranges declared in `package.json`, not necessarily the exact installed companion version. It only reports companions that already exist in the project; brand-new peer dependencies and cross-package peer conflicts are not reported.
+- Does not account for npm `overrides` or Yarn `resolutions`.
+- `--fix=nearest` picks the lowest version that supports the target React version; `--fix=latest` may cross major versions. Prefer `nearest` for frameworks and review the diff.
+- `--fix` writes `package.json` before running install. If install fails, the file is not rolled back automatically; use version control or restore a backup.
+- Unknown or failed checks are shown as warnings, but the CLI can still exit `0` if no **known** incompatibility was found. There is no `--strict` mode yet.
+- Does not perform security, license, or vulnerability audits.
 - Compatibility is based on published peer dependency ranges. A package may work with a newer React version without declaring it yet.
 - When support cannot be confirmed from npm metadata, the tool reports **Manual review needed** and generates an AI review prompt instead of guessing. This is a deliberate safety choice, not a guarantee that the package is incompatible.
 
