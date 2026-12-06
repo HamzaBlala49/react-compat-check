@@ -10,7 +10,7 @@ export interface LockfileVersions {
   versions: Map<string, string>;
 }
 
-const LOCKFILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'] as const;
+const LOCKFILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock'] as const;
 
 async function hasWorkspaceConfig(directory: string): Promise<boolean> {
   const packageJson = await readPackageJsonAtPath(join(directory, 'package.json'));
@@ -83,6 +83,189 @@ function parsePackageLock(content: string): Map<string, string> {
     };
 
     collect(lockfile.dependencies);
+  }
+
+  return versions;
+}
+
+function stripJsonComments(content: string): string {
+  let result = '';
+  let inString = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let escaped = false;
+
+  for (let index = 0; index < content.length; index += 1) {
+    const character = content[index];
+    const next = content[index + 1];
+
+    if (inLineComment) {
+      if (character === '\n') {
+        inLineComment = false;
+        result += character;
+      }
+      continue;
+    }
+
+    if (inBlockComment) {
+      if (character === '*' && next === '/') {
+        inBlockComment = false;
+        index += 1;
+      }
+      continue;
+    }
+
+    if (inString) {
+      result += character;
+
+      if (escaped) {
+        escaped = false;
+      } else if (character === '\\') {
+        escaped = true;
+      } else if (character === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (character === '"') {
+      inString = true;
+      result += character;
+      continue;
+    }
+
+    if (character === '/' && next === '/') {
+      inLineComment = true;
+      index += 1;
+      continue;
+    }
+
+    if (character === '/' && next === '*') {
+      inBlockComment = true;
+      index += 1;
+      continue;
+    }
+
+    result += character;
+  }
+
+  return result;
+}
+
+function stripTrailingCommas(content: string): string {
+  let result = '';
+  let inString = false;
+  let escaped = false;
+
+  for (let index = 0; index < content.length; index += 1) {
+    const character = content[index];
+
+    if (inString) {
+      result += character;
+
+      if (escaped) {
+        escaped = false;
+      } else if (character === '\\') {
+        escaped = true;
+      } else if (character === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (character === '"') {
+      inString = true;
+      result += character;
+      continue;
+    }
+
+    if (character === ',') {
+      let nextIndex = index + 1;
+
+      while (nextIndex < content.length && /\s/.test(content[nextIndex])) {
+        nextIndex += 1;
+      }
+
+      if (content[nextIndex] === '}' || content[nextIndex] === ']') {
+        continue;
+      }
+    }
+
+    result += character;
+  }
+
+  return result;
+}
+
+function isBunPackageKey(key: string): boolean {
+  if (key.startsWith('@')) {
+    const parts = key.split('/');
+    return parts.length === 2 && parts[0].length > 1 && parts[1].length > 0;
+  }
+
+  return key.length > 0 && !key.includes('/');
+}
+
+function parseBunResolution(resolution: string): { name: string; version: string } | null {
+  if (resolution.startsWith('@')) {
+    const slashIndex = resolution.indexOf('/');
+    if (slashIndex === -1) {
+      return null;
+    }
+
+    const versionSeparator = resolution.indexOf('@', slashIndex);
+    if (versionSeparator === -1) {
+      return null;
+    }
+
+    return {
+      name: resolution.slice(0, versionSeparator),
+      version: resolution.slice(versionSeparator + 1),
+    };
+  }
+
+  const versionSeparator = resolution.indexOf('@');
+  if (versionSeparator <= 0) {
+    return null;
+  }
+
+  return {
+    name: resolution.slice(0, versionSeparator),
+    version: resolution.slice(versionSeparator + 1),
+  };
+}
+
+/**
+ * Parse Bun's text lockfile (`bun.lock`). It is JSONC and stores package
+ * resolutions as arrays whose first item is `name@version`.
+ */
+function parseBunLock(content: string): Map<string, string> {
+  const versions = new Map<string, string>();
+  const normalized = stripTrailingCommas(stripJsonComments(content.replace(/^\uFEFF/, '')));
+  let lockfile: { packages?: Record<string, unknown> };
+
+  try {
+    lockfile = JSON.parse(normalized) as { packages?: Record<string, unknown> };
+  } catch {
+    return versions;
+  }
+
+  for (const [key, value] of Object.entries(lockfile.packages ?? {})) {
+    if (!isBunPackageKey(key) || !Array.isArray(value)) {
+      continue;
+    }
+
+    const resolution = value[0];
+    if (typeof resolution !== 'string') {
+      continue;
+    }
+
+    const parsed = parseBunResolution(resolution);
+    if (!parsed || !semver.valid(parsed.version)) {
+      continue;
+    }
+
+    versions.set(key, parsed.version);
   }
 
   return versions;
@@ -223,7 +406,9 @@ export async function readLockfileVersions(projectPath: string): Promise<Lockfil
         ? parsePackageLock(lockfile.content)
         : lockfile.source === 'pnpm-lock.yaml'
           ? await parsePnpmLock(lockfile.content)
-          : parseYarnLock(lockfile.content);
+          : lockfile.source === 'bun.lock'
+            ? parseBunLock(lockfile.content)
+            : parseYarnLock(lockfile.content);
 
     return {
       source: basename(lockfile.filePath),

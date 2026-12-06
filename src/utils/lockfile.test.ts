@@ -85,6 +85,43 @@ packages:
     expect(lockfile?.versions.get('@scope/pkg')).toBe('1.2.3');
   });
 
+  it('reads JSONC bun.lock packages while ignoring nested dependency paths', async () => {
+    const directory = await createTempDirectory();
+    await writeFile(
+      join(directory, 'bun.lock'),
+      `{
+  /* Bun text lockfiles are JSONC. */
+  "lockfileVersion": 1,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "fixture",
+      "dependencies": {
+        "react": "^19.0.0",
+        "react-select": "npm:react-select@^5.8.0",
+      },
+    },
+  },
+  "packages": {
+    "react": ["react@19.2.0", "", {}, "sha512-react"],
+    "react-select": ["react-select@5.8.0", "", {}, "sha512-select"],
+    "@scope/pkg": ["@scope/pkg@1.2.3", "", {}, "sha512-scope"],
+    "react-dom/scheduler": ["scheduler@0.27.0", "", {}, "sha512-scheduler"],
+  },
+}
+`,
+      'utf-8'
+    );
+
+    const lockfile = await readLockfileVersions(directory);
+
+    expect(lockfile?.source).toBe('bun.lock');
+    expect(lockfile?.versions.get('react')).toBe('19.2.0');
+    expect(lockfile?.versions.get('react-select')).toBe('5.8.0');
+    expect(lockfile?.versions.get('@scope/pkg')).toBe('1.2.3');
+    expect(lockfile?.versions.has('scheduler')).toBe(false);
+  });
+
   it('reads yarn.lock entries', async () => {
     const directory = await createTempDirectory();
     await writeFile(

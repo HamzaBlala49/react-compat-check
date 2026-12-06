@@ -60,7 +60,7 @@
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "react-compat-check",
-        "softwareVersion": "1.4.0",
+        "softwareVersion": "1.4.1",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
         "description": "Check React dependency compatibility and upgrade safely.",
@@ -185,7 +185,7 @@
         <div class="hero-copy reveal">
           <div class="eyebrow">
             <span class="status-dot" aria-hidden="true"></span>
-            <span>v1.4.0</span>
+            <span>v1.4.1</span>
             <span class="eyebrow-sep" aria-hidden="true"></span>
             <span>Node 18+</span>
             <span class="eyebrow-sep" aria-hidden="true"></span>
@@ -393,8 +393,9 @@
             </span>
             <h3>Fast and resilient</h3>
             <p>
-              Abbreviated npm metadata, gzip, bounded concurrency, retries, lockfile resolution, and
-              a one-hour disk cache keep repeated runs nearly instant.
+              Abbreviated npm metadata, gzip, bounded concurrency, retries, lockfile resolution
+              including Bun's text <code>bun.lock</code>, and a one-hour disk cache keep repeated
+              runs nearly instant.
             </p>
             <span class="feature-tag">Built for real projects</span>
           </article>
@@ -839,7 +840,8 @@
                 </button>
               </div>
               <p class="tab-note">
-                Bun lockfiles and <code>packageManager: "bun@..."</code> are detected.
+                Bun's text <code>bun.lock</code> and <code>packageManager: "bun@..."</code> are
+                detected.
               </p>
             </div>
           </div>

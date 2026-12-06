@@ -149,7 +149,8 @@ export interface ApplyUpgradesResult {
   skippedPackages: string[];
 }
 
-const NON_REGISTRY_RANGE = /^(workspace|file|link|portal|patch|git|ssh|https?):/i;
+const NON_REGISTRY_RANGE =
+  /^(workspace|file|link|portal|patch|npm|catalog|git|ssh|https?|github|gitlab|bitbucket|gist):/i;
 
 function isRegistryRange(range: string | undefined): boolean {
   return !range || !NON_REGISTRY_RANGE.test(range);

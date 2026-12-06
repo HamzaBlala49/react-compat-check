@@ -447,4 +447,78 @@ describe('updatePackageJson', () => {
     const packageJson = JSON.parse(await readFile(packageJsonPath, 'utf-8'));
     expect(packageJson.dependencies['react-select']).toBe('workspace:*');
   });
+
+  it('skips npm aliases and other non-registry protocols instead of rewriting them', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'react-compat-check-upgrade-'));
+    tempDirectories.push(directory);
+    const packageJsonPath = join(directory, 'package.json');
+
+    await writeFile(
+      packageJsonPath,
+      `${JSON.stringify(
+        {
+          name: 'fixture',
+          dependencies: {
+            'react-select': 'npm:react-select@^5.8.0',
+            'ui-kit': 'catalog:',
+            'legacy-ui': 'github:acme/legacy-ui#v1.0.0',
+          },
+        },
+        null,
+        2
+      )}\n`,
+      'utf-8'
+    );
+
+    const deps: DependencyAnalysis[] = [
+      makeDependency({
+        name: 'react-select',
+        declaredRange: 'npm:react-select@^5.8.0',
+        nearestCompatibleVersion: '5.9.0',
+        latestCompatibleVersion: '5.10.2',
+      }),
+      makeDependency({
+        name: 'ui-kit',
+        declaredRange: 'catalog:',
+        nearestCompatibleVersion: '2.0.0',
+        latestCompatibleVersion: '2.1.0',
+      }),
+      makeDependency({
+        name: 'legacy-ui',
+        declaredRange: 'github:acme/legacy-ui#v1.0.0',
+        nearestCompatibleVersion: '2.0.0',
+        latestCompatibleVersion: '2.1.0',
+      }),
+    ];
+
+    const result = await updatePackageJson(
+      [
+        {
+          packageName: 'react-select',
+          action: 'nearest-compatible',
+          targetVersion: '5.9.0',
+        },
+        {
+          packageName: 'ui-kit',
+          action: 'nearest-compatible',
+          targetVersion: '2.0.0',
+        },
+        {
+          packageName: 'legacy-ui',
+          action: 'nearest-compatible',
+          targetVersion: '2.0.0',
+        },
+      ],
+      deps,
+      true,
+      directory
+    );
+
+    expect(result.updatedPackages).toEqual([]);
+    expect(result.skippedPackages.sort()).toEqual(['legacy-ui', 'react-select', 'ui-kit']);
+    const packageJson = JSON.parse(await readFile(packageJsonPath, 'utf-8'));
+    expect(packageJson.dependencies['react-select']).toBe('npm:react-select@^5.8.0');
+    expect(packageJson.dependencies['ui-kit']).toBe('catalog:');
+    expect(packageJson.dependencies['legacy-ui']).toBe('github:acme/legacy-ui#v1.0.0');
+  });
 });

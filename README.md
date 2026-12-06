@@ -26,7 +26,7 @@ It is a pre-flight check for dependencies, not a full migration tool. Use it bef
 - `@types/react` and `@types/react-dom` major-version checks when `--include-dev` is enabled
 - New peer dependency detection, in addition to companion upgrades
 - Framework detection with upgrade-guide links for Next.js, Remix, Vite, Astro, Gatsby, and React Native
-- Lockfile-based version resolution when `node_modules` is missing
+- Lockfile-based version resolution when `node_modules` is missing, including Bun's text `bun.lock`
 - Opt-in `--deep` scan for transitive React conflicts
 - Peer dependency conflict detection between upgrade targets
 - `--dry-run` previews and automatic `package.json` restore when install fails
@@ -288,8 +288,9 @@ When `node_modules` is missing, the CLI resolves installed versions from the nea
 1. `package-lock.json`
 2. `pnpm-lock.yaml`
 3. `yarn.lock`
+4. `bun.lock` (Bun's text lockfile)
 
-`node_modules` always wins when present. The resolved source appears in the report and as `versionSource: "lockfile"` in JSON. Bun lockfiles are not read yet.
+`node_modules` always wins when present. The resolved source appears in the report and as `versionSource: "lockfile"` in JSON. Binary `bun.lockb` files are not read; Bun v1.2+ writes `bun.lock` by default.
 
 ### Deep transitive scan
 
@@ -717,9 +718,9 @@ The tool detects the package manager from:
 - By default, only analyzes **direct dependencies** listed in `package.json`. `--deep` adds installed transitive packages, but still does not fetch the full remote dependency graph.
 - Deep scanning requires an installed `node_modules`; it only reports conflicts and does not auto-fix transitive packages.
 - Only analyzes packages that declare `react` or `react-dom` as a peer dependency, plus `@types/react` / `@types/react-dom` when `--include-dev` is enabled.
-- Resolves installed versions from `node_modules` first, then `package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock`. Bun lockfiles are not read yet.
+- Resolves installed versions from `node_modules` first, then `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or Bun's text `bun.lock`. Binary `bun.lockb` files are not read.
 - Uses the public npm registry (`registry.npmjs.org`) only. Private registries, authentication, proxies, and offline mode are not supported; private packages usually appear as warnings.
-- npm aliases (`npm:`), git URLs, tarballs, and `workspace:`/`file:`/`link:` ranges are not reliably analyzed unless installed metadata is available. Non-registry ranges are skipped during automatic upgrades.
+- npm aliases (`npm:`), git URLs, tarballs, `catalog:`, and `workspace:`/`file:`/`link:` ranges are not reliably analyzed unless installed metadata is available. These non-registry ranges are skipped during automatic upgrades, so `--fix` never rewrites them.
 - Does not perform code analysis, AST parsing, or codemods.
 - Does not detect framework-specific breaking changes such as Next.js App Router / RSC changes, Remix data APIs, or Gatsby APIs. Follow the framework upgrade guide separately.
 - React Native projects can be scanned at the dependency level, but native code, runtime APIs, and native build behavior are not analyzed.
