@@ -4,6 +4,8 @@ A CLI tool to analyze React project dependencies and determine compatibility wit
 
 It checks the React peer dependency range of every React-related package, shows which packages need attention, suggests upgrade targets, and can apply the upgrades for you.
 
+[Landing page](https://hamzablala49.github.io/react-compat-check/) · [GitHub](https://github.com/HamzaBlala49/react-compat-check) · [npm](https://www.npmjs.com/package/react-compat-check)
+
 <p>
   <img src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/assets/images/Screenshot_1.png" width="49%" />
   <img src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/assets/images/Screenshot_2.png" width="49%" />
@@ -360,6 +362,26 @@ The tool detects the package manager from:
 - Companion analysis uses the ranges declared in `package.json`, not necessarily the exact installed companion version.
 - Compatibility is based on published peer dependency ranges. A package may work with a newer React version without declaring it yet.
 - When support cannot be confirmed from npm metadata, the tool reports **Manual review needed** and generates an AI review prompt instead of guessing.
+
+## Landing page
+
+A static landing page lives in `docs/` and is ready for GitHub Pages. It uses plain HTML, CSS, and JavaScript with no build step.
+
+```bash
+# Preview locally
+python3 -m http.server 8000 --directory docs
+# Open http://localhost:8000
+```
+
+To deploy from GitHub:
+
+1. Push the branch to GitHub.
+2. Open **Settings → Pages**.
+3. Choose **Deploy from a branch**.
+4. Select `main` and the `/docs` folder.
+5. Save and wait for the Pages URL.
+
+If you use a custom domain, update the canonical, Open Graph, and Twitter URLs in `docs/index.html`.
 
 ## License
 
