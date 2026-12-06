@@ -5,6 +5,7 @@ export {
   checkReactCompatibility,
   findLatestCompatibleVersion,
   findNearestCompatibleVersion,
+  getReactPeerDependencyRange,
   isReactRelatedPackage,
   type AnalyzeDependencyOptions,
 } from './utils/compatibility.js';
@@ -31,3 +32,13 @@ export {
 } from './utils/registry.js';
 export { mapWithConcurrency } from './utils/concurrency.js';
 export { mergeRequiredUpgrades } from './utils/companions.js';
+export {
+  buildAiReviewPrompt,
+  getManualReviewItems,
+  type ManualReviewItem,
+} from './utils/review.js';
+export {
+  getNpmPackageUrl,
+  getPackageDocsUrl,
+  normalizeRepositoryUrl,
+} from './utils/package-urls.js';

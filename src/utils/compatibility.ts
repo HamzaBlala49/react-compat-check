@@ -1,4 +1,5 @@
 import * as semver from 'semver';
+import { normalizeRepositoryUrl } from './package-urls.js';
 import { fetchPackageMetadata } from './registry.js';
 import type {
   CompatibilityStatus,
@@ -68,7 +69,9 @@ function normalizePeerDepRange(range: string): string | null {
  * Get the React peer dependency range from a specific version.
  * react-dom is used as a fallback because some React packages only declare it.
  */
-function getReactPeerDep(versionMeta: NpmVersionMetadata | undefined): string | undefined {
+export function getReactPeerDependencyRange(
+  versionMeta: NpmVersionMetadata | undefined
+): string | undefined {
   return versionMeta?.peerDependencies?.react ?? versionMeta?.peerDependencies?.['react-dom'];
 }
 
@@ -111,8 +114,10 @@ export async function findNearestCompatibleVersion(
     }
 
     return (
-      checkReactCompatibility(targetReactVersion, getReactPeerDep(packument.versions[version])) ===
-      'compatible'
+      checkReactCompatibility(
+        targetReactVersion,
+        getReactPeerDependencyRange(packument.versions[version])
+      ) === 'compatible'
     );
   });
 
@@ -145,8 +150,10 @@ export async function findLatestCompatibleVersion(
 
   for (const version of sortedVersions) {
     if (
-      checkReactCompatibility(targetReactVersion, getReactPeerDep(packument.versions[version])) ===
-      'compatible'
+      checkReactCompatibility(
+        targetReactVersion,
+        getReactPeerDependencyRange(packument.versions[version])
+      ) === 'compatible'
     ) {
       return version;
     }
@@ -258,14 +265,20 @@ export async function analyzeDependency(
       : (getVersionMeta(metadata, installedVersion ?? '') ??
         findClosestVersion(metadata.versions, installedVersion));
 
-    const reactPeerDep = getReactPeerDep(installedMeta);
+    const reactPeerDep = getReactPeerDependencyRange(installedMeta);
     const status = checkReactCompatibility(targetReactVersion, reactPeerDep);
 
     const latestMeta = getVersionMeta(metadata, latestVersion);
+    const latestSupportedReactRange = getReactPeerDependencyRange(latestMeta) ?? null;
     const latestVersionStatus = checkReactCompatibility(
       targetReactVersion,
-      getReactPeerDep(latestMeta)
+      latestSupportedReactRange ?? undefined
     );
+
+    const homepageUrl = installedPackage?.homepage ?? metadata.homepage ?? null;
+    const repositoryUrl =
+      normalizeRepositoryUrl(installedPackage?.repository) ??
+      normalizeRepositoryUrl(metadata.repository);
 
     let nearestCompatibleVersion: string | null = null;
     let latestCompatibleVersion: string | null = null;
@@ -344,7 +357,10 @@ export async function analyzeDependency(
       nearestCompatibleVersion,
       latestCompatibleVersion,
       latestVersion,
+      latestSupportedReactRange,
       latestVersionStatus,
+      homepageUrl,
+      repositoryUrl,
       dependencyType,
       requiredUpgradesForNearest,
       requiredUpgradesForLatest,
@@ -364,7 +380,10 @@ export async function analyzeDependency(
       nearestCompatibleVersion: null,
       latestCompatibleVersion: null,
       latestVersion: 'unknown',
+      latestSupportedReactRange: null,
       latestVersionStatus: 'unknown',
+      homepageUrl: installedPackage?.homepage ?? null,
+      repositoryUrl: normalizeRepositoryUrl(installedPackage?.repository),
       dependencyType,
       requiredUpgradesForNearest: [],
       requiredUpgradesForLatest: [],

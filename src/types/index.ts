@@ -46,6 +46,7 @@ export interface CLIOptions {
   cache: boolean;
   refresh: boolean;
   compact: boolean;
+  aiPrompt: boolean;
   projectPath: string;
 }
 
@@ -112,8 +113,14 @@ export interface DependencyAnalysis {
   latestCompatibleVersion: string | null;
   /** Latest published version, regardless of React support */
   latestVersion: string;
+  /** React peer range declared by the latest published version, if any */
+  latestSupportedReactRange?: string | null;
   /** Compatibility of the latest published version with the target React version */
   latestVersionStatus: CompatibilityStatus;
+  /** Package homepage, when known from installed metadata or npm */
+  homepageUrl?: string | null;
+  /** Package repository, when known from installed metadata or npm */
+  repositoryUrl?: string | null;
   dependencyType: DependencyType;
   /** Companion upgrades required when upgrading to the nearest compatible version */
   requiredUpgradesForNearest: RequiredUpgrade[];
@@ -162,6 +169,8 @@ export interface UpgradeSelection {
  */
 export interface NpmPackageMetadata {
   name: string;
+  homepage?: string;
+  repository?: string | { type?: string; url?: string };
   'dist-tags': {
     latest: string;
     [tag: string]: string;
@@ -194,6 +203,8 @@ export interface PackageJson {
   name?: string;
   version?: string;
   packageManager?: string;
+  homepage?: string;
+  repository?: string | { type?: string; url?: string };
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;

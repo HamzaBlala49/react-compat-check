@@ -30,6 +30,7 @@ export function createProgram(): Command {
     .option('--no-cache', 'Disable the registry disk cache')
     .option('--refresh', 'Ignore cached registry metadata and fetch fresh data', false)
     .option('--compact', 'Print one line per package instead of a table', false)
+    .option('--no-ai-prompt', 'Hide the AI review prompt for packages needing manual review')
     .option('--path <directory>', 'Project directory to analyze', process.cwd())
     .addHelpText(
       'after',
@@ -54,6 +55,7 @@ Examples:
         cache: opts.cache !== false,
         refresh: Boolean(opts.refresh),
         compact: Boolean(opts.compact),
+        aiPrompt: opts.aiPrompt !== false,
         projectPath: resolve(opts.path || process.cwd()),
       };
 

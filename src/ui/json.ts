@@ -1,3 +1,4 @@
+import { buildAiReviewPrompt, getManualReviewItems } from '../utils/review.js';
 import type { AnalysisResult, CompatibilityStatus, DependencyAnalysis } from '../types/index.js';
 
 const JSON_SCHEMA_VERSION = 2;
@@ -39,7 +40,10 @@ function serializeDependency(dep: DependencyAnalysis): Record<string, unknown> {
     nearestCompatibleVersion: dep.nearestCompatibleVersion,
     latestCompatibleVersion: dep.latestCompatibleVersion,
     latestVersion: dep.latestVersion,
+    latestSupportedReactRange: dep.latestSupportedReactRange ?? null,
     latestVersionStatus: dep.latestVersionStatus,
+    homepageUrl: dep.homepageUrl ?? null,
+    repositoryUrl: dep.repositoryUrl ?? null,
     dependencyType: dep.dependencyType,
     requiredUpgradesForNearest: serializeUpgradeList(dep.requiredUpgradesForNearest),
     requiredUpgradesForLatest: serializeUpgradeList(dep.requiredUpgradesForLatest),
@@ -65,6 +69,8 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
     ...dependencies.filter(dep => dep.status === 'unknown').map(dep => dep.name),
     ...result.warnings.map(warning => warning.packageName),
   ]).size;
+  const manualReviewItems = getManualReviewItems(result);
+  const manualReviewByName = new Map(manualReviewItems.map(item => [item.dependency.name, item]));
 
   return {
     schemaVersion: JSON_SCHEMA_VERSION,
@@ -79,12 +85,35 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
       incompatible: incompatible.length,
       unknown,
       withRequiredUpgrades,
+      manualReviewNeeded: manualReviewItems.length,
     },
     hasIncompatible: result.hasIncompatible,
     hasUnknown: result.hasUnknown,
     hasRequiredUpgrades: withRequiredUpgrades > 0,
     warnings: result.warnings,
-    dependencies: dependencies.map(serializeDependency),
+    manualReview: manualReviewItems.map(item => ({
+      name: item.dependency.name,
+      reasons: item.reasons,
+      docsUrl: item.docsUrl,
+      npmUrl: item.npmUrl,
+    })),
+    aiReviewPrompt:
+      manualReviewItems.length > 0 ? buildAiReviewPrompt(manualReviewItems, result) : null,
+    dependencies: dependencies.map(dep => {
+      const item = manualReviewByName.get(dep.name);
+
+      return {
+        ...serializeDependency(dep),
+        manualReview: item
+          ? {
+              required: true,
+              reasons: item.reasons,
+              docsUrl: item.docsUrl,
+              npmUrl: item.npmUrl,
+            }
+          : null,
+      };
+    }),
   };
 }
 

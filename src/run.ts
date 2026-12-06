@@ -111,6 +111,7 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
         compact: options.compact,
         interactive: canPrompt && !options.fix,
         showNextSteps: !options.fix || options.fix === 'none',
+        aiPrompt: options.aiPrompt,
       })
     );
     console.log();

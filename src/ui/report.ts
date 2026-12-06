@@ -1,5 +1,6 @@
 import chalk from 'chalk';
 import { mergeRequiredUpgrades } from '../utils/companions.js';
+import { buildAiReviewPrompt, getManualReviewItems } from '../utils/review.js';
 import { symbols } from './theme.js';
 import type {
   AnalysisResult,
@@ -13,6 +14,7 @@ export interface ReportOptions {
   compact?: boolean;
   interactive?: boolean;
   showNextSteps?: boolean;
+  aiPrompt?: boolean;
 }
 
 type Style = (value: string) => string;
@@ -101,6 +103,37 @@ function wrapText(text: string, width: number): string[] {
   }
 
   return lines.map(line => fit(line, width));
+}
+
+function wrapIndentedText(text: string, width: number): string[] {
+  const leading = text.match(/^\s*/)?.[0] ?? '';
+  const content = text.slice(leading.length);
+
+  if (!content) {
+    return [leading];
+  }
+
+  const availableWidth = Math.max(10, width - leading.length);
+  const words = content.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= availableWidth) {
+      current += ` ${word}`;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+
+  if (current) {
+    lines.push(current);
+  }
+
+  return lines.map(line => leading + line);
 }
 
 function renderTable(columns: Column[], rows: Cell[][]): string[] {
@@ -467,6 +500,54 @@ export function renderReport(result: AnalysisResult, options: ReportOptions = {}
           } support.`
         )
       );
+    }
+
+    const manualReviewItems = getManualReviewItems(result);
+
+    if (manualReviewItems.length > 0) {
+      lines.push('');
+      lines.push(chalk.bold.yellow('Manual review needed'));
+
+      for (const item of manualReviewItems) {
+        const dep = item.dependency;
+        lines.push(
+          `  ${chalk.yellow(symbols.warning)} ${chalk.bold(dep.name)} ${chalk.dim(
+            getInstalledText(dep)
+          )}`
+        );
+
+        for (const reason of item.reasons) {
+          const reasonLines = wrapText(reason, Math.max(30, width - 4));
+          lines.push(`    ${reasonLines[0]}`);
+
+          for (const continuation of reasonLines.slice(1)) {
+            lines.push(`    ${continuation}`);
+          }
+        }
+
+        lines.push(`    ${chalk.dim('Docs:')} ${chalk.cyan(item.docsUrl)}`);
+      }
+
+      if (options.aiPrompt !== false) {
+        lines.push('');
+        lines.push(chalk.bold('AI review prompt (copy/paste):'));
+        const prompt = buildAiReviewPrompt(manualReviewItems, result);
+        const promptWidth = Math.max(30, width - 2);
+
+        for (const promptLine of prompt.split('\n')) {
+          if (!promptLine) {
+            lines.push('');
+            continue;
+          }
+
+          const wrapped = wrapIndentedText(promptLine, promptWidth);
+          lines.push(`  ${wrapped[0]}`);
+
+          for (const continuation of wrapped.slice(1)) {
+            lines.push(`  ${continuation}`);
+          }
+        }
+      }
     }
   }
 

@@ -16,6 +16,7 @@ It checks the React peer dependency range of every React-related package, shows 
 - Nearest compatible and latest compatible upgrade targets
 - Companion dependency detection (for example `react-final-form` → `final-form`)
 - Strategy-first interactive flow instead of one prompt per package
+- Manual review guidance with official docs links and a copy-ready AI prompt when npm metadata cannot confirm support
 - Machine-readable JSON output for CI
 - Fast registry access: abbreviated npm metadata, gzip, bounded concurrency, retries, and a local cache
 - Interactive upgrades return exit code `0` only when the upgrade succeeds
@@ -81,6 +82,7 @@ Accepted version formats:
 | `--no-cache`         | Disable the registry disk cache                                   |
 | `--refresh`          | Ignore cached registry metadata and fetch fresh data              |
 | `--compact`          | Print one line per package instead of a table                     |
+| `--no-ai-prompt`     | Hide the AI review prompt for packages needing manual review      |
 | `--path <directory>` | Project directory to analyze (default: current directory)         |
 | `-V, --version`      | Print the CLI version                                             |
 | `-h, --help`         | Display help with examples                                        |
@@ -163,6 +165,35 @@ The **latest compatible** version is the highest published version that declares
 
 If the npm `latest` tag points to an incompatible release, the report notes it, but it is not used as a fix target.
 
+### Manual review and AI prompt
+
+Sometimes npm metadata is not enough to decide whether a package works with the target React version. This happens when:
+
+- The latest published version removed or never declared a `react` / `react-dom` peer dependency.
+- The latest published version declares a peer range that excludes the target React version.
+- No published version newer than the installed one declares support for the target React version.
+
+In those cases the report adds a **Manual review needed** section with the official documentation link and a copy-ready AI prompt:
+
+```text
+Manual review needed
+  ! react-select 5.8.0
+    Latest published version 5.11.0 does not declare a react/react-dom peer range in the registry metadata, so compatibility cannot be verified.
+    Docs: https://react-select.com
+
+AI review prompt (copy/paste):
+  Review the following npm packages for compatibility with React 19.2.0.
+  ...
+```
+
+The prompt asks the AI assistant to check the official documentation, changelog, and release notes, recommend a target version, list companion upgrades, cite sources, and explicitly say when support is not documented. This avoids pretending that unverified compatibility is confirmed.
+
+Use `--no-ai-prompt` if you only want the warning and documentation links without the prompt. JSON output always includes `manualReview` and `aiReviewPrompt` for automation.
+
+<p>
+  <img src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/assets/images/Screenshot_3.png" width="100%" />
+</p>
+
 ### Companion dependencies
 
 Some packages require a newer version of a companion package when upgraded:
@@ -236,12 +267,15 @@ npx react-compat-check --react 19 --fix=none || exit 1
     "compatible": 8,
     "incompatible": 9,
     "unknown": 0,
-    "withRequiredUpgrades": 2
+    "withRequiredUpgrades": 2,
+    "manualReviewNeeded": 0
   },
   "hasIncompatible": true,
   "hasUnknown": false,
   "hasRequiredUpgrades": true,
   "warnings": [],
+  "manualReview": [],
+  "aiReviewPrompt": null,
   "dependencies": [
     {
       "name": "react-final-form",
@@ -253,7 +287,11 @@ npx react-compat-check --react 19 --fix=none || exit 1
       "nearestCompatibleVersion": "7.0.0",
       "latestCompatibleVersion": "7.0.1",
       "latestVersion": "7.0.1",
+      "latestSupportedReactRange": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0",
       "latestVersionStatus": "compatible",
+      "homepageUrl": "https://final-form.org/react",
+      "repositoryUrl": "https://github.com/final-form/react-final-form",
+      "manualReview": null,
       "dependencyType": "dependencies",
       "requiredUpgradesForNearest": [
         {
@@ -271,6 +309,8 @@ npx react-compat-check --react 19 --fix=none || exit 1
 }
 ```
 
+When a package needs manual review, `manualReview` contains its reasons and documentation links, and `aiReviewPrompt` contains the full copy-ready prompt. Otherwise `manualReview` is empty and `aiReviewPrompt` is `null`.
+
 ## How it works
 
 1. Reads your project's `package.json`.
@@ -279,8 +319,9 @@ npx react-compat-check --react 19 --fix=none || exit 1
 4. Checks each package's `peerDependencies.react` (or `react-dom`) against the target React version.
 5. Finds the nearest and latest compatible versions.
 6. Detects existing companion packages that need upgrading.
-7. Displays the report and offers upgrade options.
-8. Updates `package.json` and runs the detected package manager's install command.
+7. Flags packages that need manual review when npm metadata cannot confirm support, and generates a copy-ready AI prompt.
+8. Displays the report and offers upgrade options.
+9. Updates `package.json` and runs the detected package manager's install command.
 
 ### Performance
 
@@ -318,6 +359,7 @@ The tool detects the package manager from:
 - `workspace:`, `file:`, `link:`, and other non-registry ranges are skipped during upgrades instead of being rewritten.
 - Companion analysis uses the ranges declared in `package.json`, not necessarily the exact installed companion version.
 - Compatibility is based on published peer dependency ranges. A package may work with a newer React version without declaring it yet.
+- When support cannot be confirmed from npm metadata, the tool reports **Manual review needed** and generates an AI review prompt instead of guessing.
 
 ## License
 

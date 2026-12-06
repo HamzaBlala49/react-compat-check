@@ -38,7 +38,9 @@ const result: AnalysisResult = {
       nearestCompatibleVersion: '5.9.0',
       latestCompatibleVersion: '5.10.2',
       latestVersion: '5.11.0',
+      latestSupportedReactRange: '^16.8.0 || ^17.0.0 || ^18.0.0',
       latestVersionStatus: 'incompatible',
+      homepageUrl: 'https://react-select.com',
     }),
     makeDependency({
       name: 'react-final-form',
@@ -87,7 +89,20 @@ describe('renderReport', () => {
     expect(output).toContain('Companion upgrades (nearest)');
     expect(output).toContain('final-form');
     expect(output).toContain('does not declare React 19.2.0 support');
+    expect(output).toContain('Manual review needed');
+    expect(output).toContain('AI review prompt (copy/paste)');
+    expect(output).toContain(
+      'Review the following npm packages for compatibility with React 19.2.0'
+    );
+    expect(output).toContain('https://react-select.com');
     expect(output).toContain('broken-package');
+  });
+
+  it('can hide the AI review prompt', () => {
+    const output = renderReport(result, { width: 100, aiPrompt: false });
+
+    expect(output).toContain('Manual review needed');
+    expect(output).not.toContain('AI review prompt (copy/paste)');
   });
 
   it('renders a medium table without the React support column', () => {

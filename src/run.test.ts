@@ -76,6 +76,7 @@ const baseOptions: CLIOptions = {
   cache: false,
   refresh: false,
   compact: false,
+  aiPrompt: true,
   projectPath: process.cwd(),
 };
 
