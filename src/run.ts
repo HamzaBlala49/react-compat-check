@@ -3,9 +3,6 @@ import { analyzeProject } from './utils/analyzer.js';
 import { getDeclaredReactRange, readPackageJson } from './utils/package-parser.js';
 import { resolveReactVersion } from './utils/registry.js';
 import { applyFixMode, applyUpgrades } from './utils/upgrader.js';
-import { outputJson } from './ui/json.js';
-import { renderReport } from './ui/report.js';
-import { createSpinner } from './ui/spinner.js';
 import { displayInfo, displaySuccess, displayWarning } from './ui/messages.js';
 import {
   ExitCode,
@@ -68,7 +65,13 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
 
   const targetReactVersion = await resolveTargetReactVersion(options, canPrompt, registryOptions);
 
-  const spinner = createSpinner(!options.json && Boolean(process.stderr.isTTY));
+  let spinner: import('ora').Ora | null = null;
+
+  if (!options.json && process.stderr.isTTY) {
+    const { createSpinner } = await import('./ui/spinner.js');
+    spinner = createSpinner(true);
+  }
+
   spinner?.start('Analyzing React dependencies...');
 
   let result: AnalysisResult;
@@ -98,8 +101,10 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
   }
 
   if (options.json) {
+    const { outputJson } = await import('./ui/json.js');
     outputJson(result);
   } else {
+    const { renderReport } = await import('./ui/report.js');
     console.log();
     console.log(
       renderReport(result, {
