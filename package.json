@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "postbuild": "node -e \"require('node:fs').chmodSync('dist/index.js', 0o755)\"",
     "dev": "tsc -p tsconfig.build.json --watch",
     "start": "node dist/index.js",
     "test": "vitest run",
