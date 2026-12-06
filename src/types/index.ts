@@ -34,6 +34,34 @@ export type DependencyType = 'dependencies' | 'devDependencies' | 'optionalDepen
 export type VersionSource = 'node_modules' | 'package.json';
 
 /**
+ * Kind of package being analyzed
+ */
+export type PackageKind = 'library' | 'types';
+
+/**
+ * Semver impact of moving from one version to another
+ */
+export type VersionImpact = 'major' | 'minor' | 'patch' | 'prerelease' | 'none' | null;
+
+/**
+ * A detected framework in the project
+ */
+export interface FrameworkInfo {
+  id: string;
+  name: string;
+  guideUrl: string;
+}
+
+/**
+ * A peer dependency that the new version needs but the project does not have
+ */
+export interface NewPeerDependency {
+  name: string;
+  requiredVersion: string;
+  requiredBy: string[];
+}
+
+/**
  * CLI options parsed from command line
  */
 export interface CLIOptions {
@@ -47,6 +75,9 @@ export interface CLIOptions {
   refresh: boolean;
   compact: boolean;
   aiPrompt: boolean;
+  strict: boolean;
+  includePrerelease: boolean;
+  engineCheck: boolean;
   projectPath: string;
 }
 
@@ -78,6 +109,8 @@ export interface AnalysisProgress {
 export interface AnalyzeOptions {
   includeDev: boolean;
   includeOptional: boolean;
+  includePrerelease?: boolean;
+  checkEngines?: boolean;
   projectPath?: string;
   concurrency?: number;
   registry?: RegistryOptions;
@@ -106,6 +139,8 @@ export interface DependencyAnalysis {
   installedVersion: string | null;
   /** Where installedVersion came from */
   versionSource: VersionSource;
+  /** Library dependency or React type definitions */
+  kind?: PackageKind;
   status: CompatibilityStatus;
   supportedReactRange: string | null;
   nearestCompatibleVersion: string | null;
@@ -117,6 +152,19 @@ export interface DependencyAnalysis {
   latestSupportedReactRange?: string | null;
   /** Compatibility of the latest published version with the target React version */
   latestVersionStatus: CompatibilityStatus;
+  /** Semver impact of each suggested target */
+  nearestCompatibleImpact?: VersionImpact;
+  latestCompatibleImpact?: VersionImpact;
+  latestVersionImpact?: VersionImpact;
+  /** Version-specific npm pages */
+  nearestCompatibleDocsUrl?: string | null;
+  latestCompatibleDocsUrl?: string | null;
+  latestVersionDocsUrl?: string | null;
+  /** Node engine requirements of the suggested targets */
+  nearestCompatibleNodeRange?: string | null;
+  nearestCompatibleNodeCompatible?: boolean | null;
+  latestCompatibleNodeRange?: string | null;
+  latestCompatibleNodeCompatible?: boolean | null;
   /** Package homepage, when known from installed metadata or npm */
   homepageUrl?: string | null;
   /** Package repository, when known from installed metadata or npm */
@@ -128,6 +176,12 @@ export interface DependencyAnalysis {
   requiredUpgradesForLatest: RequiredUpgrade[];
   /** Companion upgrades required by the latest compatible version */
   requiredUpgradesForLatestCompatible: RequiredUpgrade[];
+  /** New peers required by the nearest compatible version */
+  newPeerDependenciesForNearest?: NewPeerDependency[];
+  /** New peers required by the latest published version */
+  newPeerDependenciesForLatest?: NewPeerDependency[];
+  /** New peers required by the latest compatible version */
+  newPeerDependenciesForLatestCompatible?: NewPeerDependency[];
   /** Non-fatal warnings for this package */
   warnings: string[];
 }
@@ -149,6 +203,10 @@ export interface AnalysisResult {
   currentReactVersion: string | null;
   /** React range declared in package.json */
   currentReactRange: string | null;
+  /** Node version used for engine checks */
+  nodeVersion?: string;
+  /** Detected frameworks, used for migration guidance only */
+  frameworks?: FrameworkInfo[];
   dependencies: DependencyAnalysis[];
   hasIncompatible: boolean;
   hasUnknown: boolean;
@@ -194,6 +252,10 @@ export interface NpmVersionMetadata {
   peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
+  engines?: {
+    node?: string;
+    [key: string]: string | undefined;
+  };
 }
 
 /**

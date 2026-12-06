@@ -29,6 +29,14 @@ const result: AnalysisResult = {
   targetReactVersion: '19.2.0',
   currentReactVersion: '18.2.0',
   currentReactRange: '^18.2.0',
+  nodeVersion: '22.12.0',
+  frameworks: [
+    {
+      id: 'next',
+      name: 'Next.js',
+      guideUrl: 'https://nextjs.org/docs/app/guides/upgrading',
+    },
+  ],
   dependencies: [
     makeDependency({
       name: 'react-select',
@@ -40,6 +48,12 @@ const result: AnalysisResult = {
       latestVersion: '5.11.0',
       latestSupportedReactRange: '^16.8.0 || ^17.0.0 || ^18.0.0',
       latestVersionStatus: 'incompatible',
+      nearestCompatibleImpact: 'minor',
+      latestCompatibleImpact: 'minor',
+      latestVersionImpact: 'minor',
+      nearestCompatibleDocsUrl: 'https://www.npmjs.com/package/react-select/v/5.9.0',
+      latestCompatibleDocsUrl: 'https://www.npmjs.com/package/react-select/v/5.10.2',
+      latestVersionDocsUrl: 'https://www.npmjs.com/package/react-select/v/5.11.0',
       homepageUrl: 'https://react-select.com',
     }),
     makeDependency({
@@ -56,6 +70,13 @@ const result: AnalysisResult = {
           name: 'final-form',
           currentVersion: '4.20.10',
           requiredVersion: '^4.21.0',
+          requiredBy: ['react-final-form'],
+        },
+      ],
+      newPeerDependenciesForNearest: [
+        {
+          name: 'react-dom',
+          requiredVersion: '^19.0.0',
           requiredBy: ['react-final-form'],
         },
       ],
@@ -82,6 +103,15 @@ describe('renderReport', () => {
 
     expect(output).toContain('React Compatibility Report');
     expect(output).toContain('Current React 18.2.0 (^18.2.0)');
+    expect(output).toContain('Node 22.12.0');
+    expect(output).toContain('Framework detected: Next.js');
+    expect(output).toContain('https://nextjs.org/docs/app/guides/upgrading');
+    expect(output).toContain('New peer dependencies (nearest)');
+    expect(output).toContain('react-dom ^19.0.0');
+    expect(output).toContain('Upgrade links');
+    expect(output).toContain('react-select');
+    expect(output).toContain('nearest 5.9.0 (minor)');
+    expect(output).toContain('https://www.npmjs.com/package/react-select/v/5.9.0');
     expect(output).toContain('REACT SUPPORT');
     expect(output).toContain('FIX (NEAREST / LATEST)');
     expect(output).toContain('react-select');

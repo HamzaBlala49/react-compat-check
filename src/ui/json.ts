@@ -29,12 +29,25 @@ function serializeUpgradeList(upgrades: DependencyAnalysis['requiredUpgradesForN
   }));
 }
 
+function serializePeerList(peers: DependencyAnalysis['newPeerDependenciesForNearest']): Array<{
+  name: string;
+  requiredVersion: string;
+  requiredBy: string[];
+}> {
+  return (peers ?? []).map(peer => ({
+    name: peer.name,
+    requiredVersion: peer.requiredVersion,
+    requiredBy: peer.requiredBy ?? [],
+  }));
+}
+
 function serializeDependency(dep: DependencyAnalysis): Record<string, unknown> {
   return {
     name: dep.name,
     declaredRange: dep.declaredRange,
     installedVersion: dep.installedVersion,
     versionSource: dep.versionSource,
+    kind: dep.kind ?? 'library',
     status: dep.status,
     supportedReactRange: dep.supportedReactRange,
     nearestCompatibleVersion: dep.nearestCompatibleVersion,
@@ -42,6 +55,16 @@ function serializeDependency(dep: DependencyAnalysis): Record<string, unknown> {
     latestVersion: dep.latestVersion,
     latestSupportedReactRange: dep.latestSupportedReactRange ?? null,
     latestVersionStatus: dep.latestVersionStatus,
+    nearestCompatibleImpact: dep.nearestCompatibleImpact ?? null,
+    latestCompatibleImpact: dep.latestCompatibleImpact ?? null,
+    latestVersionImpact: dep.latestVersionImpact ?? null,
+    nearestCompatibleDocsUrl: dep.nearestCompatibleDocsUrl ?? null,
+    latestCompatibleDocsUrl: dep.latestCompatibleDocsUrl ?? null,
+    latestVersionDocsUrl: dep.latestVersionDocsUrl ?? null,
+    nearestCompatibleNodeRange: dep.nearestCompatibleNodeRange ?? null,
+    nearestCompatibleNodeCompatible: dep.nearestCompatibleNodeCompatible ?? null,
+    latestCompatibleNodeRange: dep.latestCompatibleNodeRange ?? null,
+    latestCompatibleNodeCompatible: dep.latestCompatibleNodeCompatible ?? null,
     homepageUrl: dep.homepageUrl ?? null,
     repositoryUrl: dep.repositoryUrl ?? null,
     dependencyType: dep.dependencyType,
@@ -49,6 +72,11 @@ function serializeDependency(dep: DependencyAnalysis): Record<string, unknown> {
     requiredUpgradesForLatest: serializeUpgradeList(dep.requiredUpgradesForLatest),
     requiredUpgradesForLatestCompatible: serializeUpgradeList(
       dep.requiredUpgradesForLatestCompatible
+    ),
+    newPeerDependenciesForNearest: serializePeerList(dep.newPeerDependenciesForNearest),
+    newPeerDependenciesForLatest: serializePeerList(dep.newPeerDependenciesForLatest),
+    newPeerDependenciesForLatestCompatible: serializePeerList(
+      dep.newPeerDependenciesForLatestCompatible
     ),
     warnings: dep.warnings,
   };
@@ -65,20 +93,28 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
       dep.requiredUpgradesForNearest.length > 0 ||
       dep.requiredUpgradesForLatestCompatible.length > 0
   ).length;
+  const dependencyNames = new Set(dependencies.map(dep => dep.name));
   const unknown = new Set([
     ...dependencies.filter(dep => dep.status === 'unknown').map(dep => dep.name),
-    ...result.warnings.map(warning => warning.packageName),
+    ...result.warnings
+      .filter(warning => !dependencyNames.has(warning.packageName))
+      .map(warning => warning.packageName),
   ]).size;
   const manualReviewItems = getManualReviewItems(result);
   const manualReviewByName = new Map(manualReviewItems.map(item => [item.dependency.name, item]));
+  const newPeerNames = new Set(
+    dependencies.flatMap(dep => (dep.newPeerDependenciesForNearest ?? []).map(peer => peer.name))
+  );
 
   return {
     schemaVersion: JSON_SCHEMA_VERSION,
     targetReactVersion: result.targetReactVersion,
+    nodeVersion: result.nodeVersion ?? null,
     currentReact: {
       version: result.currentReactVersion,
       range: result.currentReactRange,
     },
+    frameworks: result.frameworks ?? [],
     summary: {
       total: dependencies.length,
       compatible: dependencies.filter(dep => dep.status === 'compatible').length,
@@ -86,6 +122,7 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
       unknown,
       withRequiredUpgrades,
       manualReviewNeeded: manualReviewItems.length,
+      withNewPeerDependencies: newPeerNames.size,
     },
     hasIncompatible: result.hasIncompatible,
     hasUnknown: result.hasUnknown,

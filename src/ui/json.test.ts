@@ -30,6 +30,14 @@ describe('buildJsonReport', () => {
       targetReactVersion: '19.2.0',
       currentReactVersion: '18.2.0',
       currentReactRange: '^18.2.0',
+      nodeVersion: '22.12.0',
+      frameworks: [
+        {
+          id: 'next',
+          name: 'Next.js',
+          guideUrl: 'https://nextjs.org/docs/app/guides/upgrading',
+        },
+      ],
       dependencies: [
         makeDependency({
           name: 'react-select',
@@ -39,6 +47,19 @@ describe('buildJsonReport', () => {
           latestVersion: '5.11.0',
           latestSupportedReactRange: '^16.8.0 || ^17.0.0 || ^18.0.0',
           latestVersionStatus: 'incompatible',
+          nearestCompatibleImpact: 'minor',
+          latestCompatibleImpact: 'minor',
+          latestVersionImpact: 'minor',
+          nearestCompatibleDocsUrl: 'https://www.npmjs.com/package/react-select/v/5.9.0',
+          latestCompatibleDocsUrl: 'https://www.npmjs.com/package/react-select/v/5.10.2',
+          latestVersionDocsUrl: 'https://www.npmjs.com/package/react-select/v/5.11.0',
+          newPeerDependenciesForNearest: [
+            {
+              name: 'react-dom',
+              requiredVersion: '^19.0.0',
+              requiredBy: ['react-select'],
+            },
+          ],
           homepageUrl: 'https://react-select.com',
           requiredUpgradesForNearest: [
             {
@@ -68,7 +89,16 @@ describe('buildJsonReport', () => {
       unknown: 0,
       withRequiredUpgrades: 1,
       manualReviewNeeded: 1,
+      withNewPeerDependencies: 1,
     });
+    expect(report.nodeVersion).toBe('22.12.0');
+    expect(report.frameworks).toEqual([
+      {
+        id: 'next',
+        name: 'Next.js',
+        guideUrl: 'https://nextjs.org/docs/app/guides/upgrading',
+      },
+    ]);
     expect(report.aiReviewPrompt).toContain(
       'Review the following npm packages for compatibility with React 19.2.0'
     );
@@ -83,6 +113,18 @@ describe('buildJsonReport', () => {
     expect(dependencies[0].name).toBe('react-select');
     expect(dependencies[0].latestCompatibleVersion).toBe('5.10.2');
     expect(dependencies[0].latestSupportedReactRange).toBe('^16.8.0 || ^17.0.0 || ^18.0.0');
+    expect(dependencies[0].kind).toBe('library');
+    expect(dependencies[0].nearestCompatibleImpact).toBe('minor');
+    expect(dependencies[0].nearestCompatibleDocsUrl).toBe(
+      'https://www.npmjs.com/package/react-select/v/5.9.0'
+    );
+    expect(dependencies[0].newPeerDependenciesForNearest).toEqual([
+      {
+        name: 'react-dom',
+        requiredVersion: '^19.0.0',
+        requiredBy: ['react-select'],
+      },
+    ]);
     expect(dependencies[0].manualReview).toMatchObject({
       required: true,
     });

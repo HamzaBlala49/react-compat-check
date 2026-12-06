@@ -49,7 +49,14 @@ export function normalizeRepositoryUrl(repository: RepositoryField): string | nu
  * Public npm page for a package.
  */
 export function getNpmPackageUrl(packageName: string): string {
-  return `https://www.npmjs.com/package/${encodeURIComponent(packageName)}`;
+  return `https://www.npmjs.com/package/${packageName}`;
+}
+
+/**
+ * Public npm page for one specific package version.
+ */
+export function getNpmVersionUrl(packageName: string, version: string): string {
+  return `${getNpmPackageUrl(packageName)}/v/${version}`;
 }
 
 /**

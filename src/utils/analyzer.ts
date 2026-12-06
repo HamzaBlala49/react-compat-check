@@ -6,6 +6,8 @@ import {
 } from './package-parser.js';
 import { analyzeDependency, isReactRelatedPackage } from './compatibility.js';
 import { mapWithConcurrency } from './concurrency.js';
+import { detectFrameworks } from './frameworks.js';
+import { isTypeDefinitionPackage } from './types-packages.js';
 import type {
   AnalysisResult,
   AnalyzeOptions,
@@ -60,12 +62,12 @@ export async function analyzeProject(
     }))
   );
 
-  const candidates = localDependencies.filter(({ installedPackage }) => {
+  const candidates = localDependencies.filter(({ dep, installedPackage }) => {
     if (!installedPackage) {
       return true;
     }
 
-    return hasReactPeerDependency(installedPackage);
+    return hasReactPeerDependency(installedPackage) || isTypeDefinitionPackage(dep.name);
   });
 
   const total = candidates.length;
@@ -78,6 +80,8 @@ export async function analyzeProject(
       analyzeDependency(dep.name, dep.version, targetReactVersion, dep.type, projectDependencies, {
         installedPackage,
         registry: options.registry,
+        includePrerelease: options.includePrerelease,
+        checkEngines: options.checkEngines,
       }),
     (completed, _total, index) => {
       const candidate = candidates[index];
@@ -106,12 +110,17 @@ export async function analyzeProject(
   }
 
   const hasIncompatible = reactRelatedResults.some(r => r.status === 'incompatible');
-  const hasUnknown = warnings.length > 0 || reactRelatedResults.some(r => r.status === 'unknown');
+  const knownPackageNames = new Set(reactRelatedResults.map(result => result.name));
+  const hasUnknown =
+    reactRelatedResults.some(r => r.status === 'unknown') ||
+    warnings.some(warning => !knownPackageNames.has(warning.packageName));
 
   return {
     targetReactVersion,
     currentReactVersion: installedReact?.version ?? null,
     currentReactRange,
+    nodeVersion: process.versions.node,
+    frameworks: detectFrameworks(packageJson),
     dependencies: reactRelatedResults,
     hasIncompatible,
     hasUnknown,
