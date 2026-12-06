@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import chalk from 'chalk';
 import {
   readPackageJson,
@@ -347,6 +349,28 @@ export async function applyUpgrades(
     return { success: true, updatedPackages: [], skippedPackages: [] };
   }
 
+  const packageJsonPath = join(projectPath, 'package.json');
+  let backup: string | null = null;
+
+  try {
+    backup = await readFile(packageJsonPath, 'utf-8');
+  } catch {
+    // The update step will surface a missing package.json.
+  }
+
+  const restoreBackup = async (): Promise<void> => {
+    if (backup === null) {
+      return;
+    }
+
+    try {
+      await writeFile(packageJsonPath, backup, 'utf-8');
+      console.log(chalk.yellow('  Restored package.json after the failed install.'));
+    } catch {
+      // Ignore restore failures; the original error is more useful.
+    }
+  };
+
   try {
     const updateResult = await updatePackageJson(
       selections,
@@ -365,12 +389,17 @@ export async function applyUpgrades(
 
     const installSuccess = await runInstall(projectPath);
 
+    if (!installSuccess) {
+      await restoreBackup();
+    }
+
     return {
       success: installSuccess,
-      updatedPackages: updateResult.updatedPackages,
+      updatedPackages: installSuccess ? updateResult.updatedPackages : [],
       skippedPackages: updateResult.skippedPackages,
     };
   } catch (error) {
+    await restoreBackup();
     console.error(chalk.red(`Failed to apply upgrades: ${(error as Error).message}`));
     return { success: false, updatedPackages: [], skippedPackages: [] };
   }

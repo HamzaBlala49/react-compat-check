@@ -135,6 +135,44 @@ describe('renderReport', () => {
     expect(output).not.toContain('AI review prompt (copy/paste)');
   });
 
+  it('renders lockfile, transitive conflicts, and peer conflicts', () => {
+    const output = renderReport(
+      {
+        ...result,
+        lockfile: 'package-lock.json',
+        transitiveDependencies: [
+          {
+            name: 'nested-widget',
+            installedVersion: '1.0.0',
+            status: 'incompatible',
+            supportedReactRange: '^16.8.0 || ^17.0.0',
+            requiredBy: ['react-select'],
+            chain: ['react-select', 'dialog'],
+            warnings: [],
+          },
+        ],
+        peerConflicts: [
+          {
+            peerName: 'react-intl',
+            packages: [
+              { packageName: 'react-select', requiredRange: '^7.0.0' },
+              { packageName: 'react-final-form', requiredRange: '^8.0.0' },
+            ],
+            message: 'Incompatible peer ranges',
+          },
+        ],
+      },
+      { width: 140 }
+    );
+
+    expect(output).toContain('lockfile package-lock.json');
+    expect(output).toContain('Transitive React conflicts');
+    expect(output).toContain('nested-widget');
+    expect(output).toContain('react-select → dialog');
+    expect(output).toContain('Peer dependency conflicts');
+    expect(output).toContain('react-intl');
+  });
+
   it('renders a medium table without the React support column', () => {
     const output = renderReport(result, { width: 100 });
 

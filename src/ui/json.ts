@@ -105,11 +105,19 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
   const newPeerNames = new Set(
     dependencies.flatMap(dep => (dep.newPeerDependenciesForNearest ?? []).map(peer => peer.name))
   );
+  const transitiveDependencies = result.transitiveDependencies ?? [];
+  const transitiveIncompatible = transitiveDependencies.filter(
+    dependency => dependency.status === 'incompatible'
+  ).length;
+  const transitiveUnknown = transitiveDependencies.filter(
+    dependency => dependency.status === 'unknown'
+  ).length;
 
   return {
     schemaVersion: JSON_SCHEMA_VERSION,
     targetReactVersion: result.targetReactVersion,
     nodeVersion: result.nodeVersion ?? null,
+    lockfile: result.lockfile ?? null,
     currentReact: {
       version: result.currentReactVersion,
       range: result.currentReactRange,
@@ -123,6 +131,10 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
       withRequiredUpgrades,
       manualReviewNeeded: manualReviewItems.length,
       withNewPeerDependencies: newPeerNames.size,
+      transitiveTotal: transitiveDependencies.length,
+      transitiveIncompatible,
+      transitiveUnknown,
+      peerConflictCount: (result.peerConflicts ?? []).length,
     },
     hasIncompatible: result.hasIncompatible,
     hasUnknown: result.hasUnknown,
@@ -136,6 +148,8 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
     })),
     aiReviewPrompt:
       manualReviewItems.length > 0 ? buildAiReviewPrompt(manualReviewItems, result) : null,
+    transitiveDependencies,
+    peerConflicts: result.peerConflicts ?? [],
     dependencies: dependencies.map(dep => {
       const item = manualReviewByName.get(dep.name);
 

@@ -31,11 +31,33 @@ describe('buildJsonReport', () => {
       currentReactVersion: '18.2.0',
       currentReactRange: '^18.2.0',
       nodeVersion: '22.12.0',
+      lockfile: 'package-lock.json',
       frameworks: [
         {
           id: 'next',
           name: 'Next.js',
           guideUrl: 'https://nextjs.org/docs/app/guides/upgrading',
+        },
+      ],
+      transitiveDependencies: [
+        {
+          name: 'nested-widget',
+          installedVersion: '1.0.0',
+          status: 'incompatible',
+          supportedReactRange: '^16.8.0 || ^17.0.0',
+          requiredBy: ['react-select'],
+          chain: ['react-select', 'dialog'],
+          warnings: [],
+        },
+      ],
+      peerConflicts: [
+        {
+          peerName: 'react-intl',
+          packages: [
+            { packageName: 'react-select', requiredRange: '^7.0.0' },
+            { packageName: 'react-final-form', requiredRange: '^8.0.0' },
+          ],
+          message: 'Incompatible peer ranges',
         },
       ],
       dependencies: [
@@ -90,8 +112,15 @@ describe('buildJsonReport', () => {
       withRequiredUpgrades: 1,
       manualReviewNeeded: 1,
       withNewPeerDependencies: 1,
+      transitiveTotal: 1,
+      transitiveIncompatible: 1,
+      transitiveUnknown: 0,
+      peerConflictCount: 1,
     });
     expect(report.nodeVersion).toBe('22.12.0');
+    expect(report.lockfile).toBe('package-lock.json');
+    expect(report.transitiveDependencies).toHaveLength(1);
+    expect(report.peerConflicts).toHaveLength(1);
     expect(report.frameworks).toEqual([
       {
         id: 'next',

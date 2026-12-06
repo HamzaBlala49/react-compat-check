@@ -31,7 +31,34 @@ export type DependencyType = 'dependencies' | 'devDependencies' | 'optionalDepen
 /**
  * Where the installed version information came from
  */
-export type VersionSource = 'node_modules' | 'package.json';
+export type VersionSource = 'node_modules' | 'lockfile' | 'package.json';
+
+/**
+ * Whether a dependency is direct or reached through the dependency tree
+ */
+export type DependencyScope = 'direct' | 'transitive';
+
+/**
+ * A React-related package found in the transitive dependency tree
+ */
+export interface TransitiveDependency {
+  name: string;
+  installedVersion: string;
+  status: CompatibilityStatus;
+  supportedReactRange: string | null;
+  requiredBy: string[];
+  chain: string[];
+  warnings: string[];
+}
+
+/**
+ * Two or more direct packages requiring incompatible peer ranges
+ */
+export interface PeerConflict {
+  peerName: string;
+  packages: Array<{ packageName: string; requiredRange: string }>;
+  message: string;
+}
 
 /**
  * Kind of package being analyzed
@@ -78,6 +105,9 @@ export interface CLIOptions {
   strict: boolean;
   includePrerelease: boolean;
   engineCheck: boolean;
+  dryRun: boolean;
+  deep: boolean;
+  deepDepth: number;
   projectPath: string;
 }
 
@@ -111,6 +141,8 @@ export interface AnalyzeOptions {
   includeOptional: boolean;
   includePrerelease?: boolean;
   checkEngines?: boolean;
+  deep?: boolean;
+  deepDepth?: number;
   projectPath?: string;
   concurrency?: number;
   registry?: RegistryOptions;
@@ -141,6 +173,8 @@ export interface DependencyAnalysis {
   versionSource: VersionSource;
   /** Library dependency or React type definitions */
   kind?: PackageKind;
+  /** Direct dependency or transitive package */
+  scope?: DependencyScope;
   status: CompatibilityStatus;
   supportedReactRange: string | null;
   nearestCompatibleVersion: string | null;
@@ -182,6 +216,10 @@ export interface DependencyAnalysis {
   newPeerDependenciesForLatest?: NewPeerDependency[];
   /** New peers required by the latest compatible version */
   newPeerDependenciesForLatestCompatible?: NewPeerDependency[];
+  /** Peer ranges required by the nearest compatible target */
+  peerRangesForNearest?: Record<string, string>;
+  /** Peer ranges required by the latest compatible target */
+  peerRangesForLatestCompatible?: Record<string, string>;
   /** Non-fatal warnings for this package */
   warnings: string[];
 }
@@ -207,7 +245,13 @@ export interface AnalysisResult {
   nodeVersion?: string;
   /** Detected frameworks, used for migration guidance only */
   frameworks?: FrameworkInfo[];
+  /** Lockfile used to resolve versions when node_modules is missing */
+  lockfile?: string | null;
   dependencies: DependencyAnalysis[];
+  /** React-related packages found by `--deep` */
+  transitiveDependencies?: TransitiveDependency[];
+  /** Cross-package peer range conflicts between direct dependencies */
+  peerConflicts?: PeerConflict[];
   hasIncompatible: boolean;
   hasUnknown: boolean;
   warnings: AnalysisWarning[];
@@ -267,6 +311,7 @@ export interface PackageJson {
   packageManager?: string;
   homepage?: string;
   repository?: string | { type?: string; url?: string };
+  workspaces?: unknown;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;

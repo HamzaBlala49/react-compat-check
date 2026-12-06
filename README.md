@@ -26,6 +26,10 @@ It is a pre-flight check for dependencies, not a full migration tool. Use it bef
 - `@types/react` and `@types/react-dom` major-version checks when `--include-dev` is enabled
 - New peer dependency detection, in addition to companion upgrades
 - Framework detection with upgrade-guide links for Next.js, Remix, Vite, Astro, Gatsby, and React Native
+- Lockfile-based version resolution when `node_modules` is missing
+- Opt-in `--deep` scan for transitive React conflicts
+- Peer dependency conflict detection between upgrade targets
+- `--dry-run` previews and automatic `package.json` restore when install fails
 - Machine-readable JSON output for CI, including `--strict` mode
 - Fast registry access: abbreviated npm metadata, gzip, bounded concurrency, retries, and a local cache
 - Interactive upgrades return exit code `0` only when the upgrade succeeds
@@ -101,6 +105,9 @@ The interactive picker lists stable releases. You can pass an exact prerelease w
 | `--strict`             | Fail with exit code `1` when unknown checks or warnings remain    |
 | `--include-prerelease` | Allow prerelease React versions and package targets               |
 | `--no-engine-check`    | Skip Node engine checks for suggested target versions             |
+| `--deep`               | Scan installed transitive dependencies for React peer conflicts   |
+| `--deep-depth <n>`     | Maximum dependency depth for `--deep` (default: `4`)              |
+| `--dry-run`            | Preview `--fix` changes without writing or installing             |
 | `--path <directory>`   | Project directory to analyze (default: current directory)         |
 | `-V, --version`        | Print the CLI version                                             |
 | `-h, --help`           | Display help with examples                                        |
@@ -133,6 +140,12 @@ npx react-compat-check --react 19 --json --strict
 
 # Check an exact prerelease
 npx react-compat-check --react 19.0.0-rc.1 --include-prerelease
+
+# Scan installed transitive dependencies
+npx react-compat-check --react 19 --deep --include-dev
+
+# Preview fixes without writing or installing
+npx react-compat-check --react 19 --fix=nearest --dry-run
 
 # Analyze another project directory
 npx react-compat-check --path ../my-app --react 19
@@ -256,6 +269,54 @@ New peer dependencies (nearest)
 
 These packages are not installed automatically. Add them before or during the upgrade.
 
+### Lockfile resolution
+
+When `node_modules` is missing, the CLI resolves installed versions from the nearest supported lockfile:
+
+1. `package-lock.json`
+2. `pnpm-lock.yaml`
+3. `yarn.lock`
+
+`node_modules` always wins when present. The resolved source appears in the report and as `versionSource: "lockfile"` in JSON. Bun lockfiles are not read yet.
+
+### Deep transitive scan
+
+By default the CLI checks direct dependencies only. To scan the installed dependency tree:
+
+```bash
+npx react-compat-check --react 19 --deep --include-dev
+```
+
+- Uses local `node_modules` only; no extra registry requests.
+- Default depth is `4`; change it with `--deep-depth <n>`.
+- Reports transitive React peer conflicts with the dependency chain.
+- Transitive conflicts are **not fixed automatically**. Use package-manager `overrides` / `resolutions`, dedupe, or migrate the parent package.
+
+### Peer conflicts
+
+For direct packages being upgraded, the CLI checks whether their new peer requirements conflict with each other:
+
+```text
+Peer dependency conflicts
+  ! react-intl
+    widget-a requires ^7.0.0
+    widget-b requires ^8.0.0
+```
+
+This catches common peer-range conflicts before install. It is not a full npm peer resolver, and it currently evaluates the default nearest targets.
+
+### Dry run and rollback
+
+Preview an auto-fix without changing files:
+
+```bash
+npx react-compat-check --react 19 --fix=nearest --dry-run
+```
+
+`--dry-run` requires `--fix=nearest` or `--fix=latest` and does not write `package.json` or run install.
+
+For real fixes, the CLI backs up `package.json` before writing. If install fails, it restores the backup automatically.
+
 ### Manual review and AI prompt
 
 Sometimes npm metadata is not enough to decide whether a package works with the target React version. This happens when:
@@ -365,6 +426,7 @@ npx react-compat-check --react 19 --json --strict
   "schemaVersion": 2,
   "targetReactVersion": "19.2.0",
   "nodeVersion": "22.12.0",
+  "lockfile": "package-lock.json",
   "currentReact": {
     "version": "18.2.0",
     "range": "^18.2.0"
@@ -377,7 +439,11 @@ npx react-compat-check --react 19 --json --strict
     "unknown": 0,
     "withRequiredUpgrades": 2,
     "manualReviewNeeded": 0,
-    "withNewPeerDependencies": 0
+    "withNewPeerDependencies": 0,
+    "transitiveTotal": 0,
+    "transitiveIncompatible": 0,
+    "transitiveUnknown": 0,
+    "peerConflictCount": 0
   },
   "hasIncompatible": true,
   "hasUnknown": false,
@@ -385,6 +451,8 @@ npx react-compat-check --react 19 --json --strict
   "warnings": [],
   "manualReview": [],
   "aiReviewPrompt": null,
+  "transitiveDependencies": [],
+  "peerConflicts": [],
   "dependencies": [
     {
       "name": "react-final-form",
@@ -434,19 +502,23 @@ npx react-compat-check --react 19 --json --strict
 
 When a package needs manual review, `manualReview` contains its reasons and documentation links, and `aiReviewPrompt` contains the full copy-ready prompt. Otherwise `manualReview` is empty and `aiReviewPrompt` is `null`.
 
+With `--deep`, `transitiveDependencies` contains installed transitive React conflicts. `peerConflicts` contains incompatible peer ranges found between direct upgrade targets.
+
 ## How it works
 
 1. Reads your project's `package.json`.
-2. Reads installed packages from `node_modules` when available. This gives exact installed versions and lets the tool skip registry requests for packages that are not React-related.
+2. Reads installed packages from `node_modules` when available, or resolves versions from a supported lockfile as a fallback.
 3. Fetches npm metadata for React-related packages using the abbreviated packument format.
 4. Checks each package's `peerDependencies.react` (or `react-dom`) against the target React version.
 5. Finds the nearest and latest compatible versions, their patch/minor/major impact, version links, and Node engine requirements.
 6. Detects existing companion packages that need upgrading and peer dependencies that are missing from the project.
-7. Checks `@types/react` and `@types/react-dom` major versions when `--include-dev` is enabled.
-8. Detects the framework in use and adds its official upgrade-guide link.
-9. Flags packages that need manual review when npm metadata cannot confirm support, and generates a copy-ready AI prompt.
-10. Displays the report and offers upgrade options.
-11. Updates `package.json` and runs the detected package manager's install command.
+7. With `--deep`, walks installed node_modules for transitive React peer conflicts.
+8. Detects peer range conflicts between direct upgrade targets.
+9. Checks `@types/react` and `@types/react-dom` major versions when `--include-dev` is enabled.
+10. Detects the framework in use and adds its official upgrade-guide link.
+11. Flags packages that need manual review when npm metadata cannot confirm support, and generates a copy-ready AI prompt.
+12. Displays the report and offers upgrade options.
+13. Updates `package.json` and runs the detected package manager's install command, restoring the file if install fails.
 
 ### Framework support
 
@@ -496,7 +568,9 @@ Hoisted `node_modules` directories are supported. `workspace:`, `file:`, `link:`
 - Requests have a timeout and retry transient failures with backoff.
 - Registry metadata is cached on disk for one hour. Use `--refresh` to force fresh data or `--no-cache` to disable the disk cache.
 - Node engine checks fetch version-specific manifests only for suggested targets, and those manifests are cached. Disable them with `--no-engine-check`.
+- Lockfile resolution is a local read and is used only when `node_modules` is missing.
 - When `node_modules` is present, packages without a React peer dependency are not fetched at all.
+- `--deep` walks installed packages locally; it does not make additional registry requests.
 - Repeated runs are typically much faster than the first run.
 
 ## Package manager detection
@@ -517,9 +591,10 @@ The tool detects the package manager from:
 
 ## Limitations
 
-- Only analyzes **direct dependencies** listed in `package.json`; transitive peer dependencies are not checked.
+- By default, only analyzes **direct dependencies** listed in `package.json`. `--deep` adds installed transitive packages, but still does not fetch the full remote dependency graph.
+- Deep scanning requires an installed `node_modules`; it only reports conflicts and does not auto-fix transitive packages.
 - Only analyzes packages that declare `react` or `react-dom` as a peer dependency, plus `@types/react` / `@types/react-dom` when `--include-dev` is enabled.
-- Uses the installed package's peer range when available; otherwise falls back to the lower bound of the declared range. It does **not** read `package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock` to resolve the installed version.
+- Resolves installed versions from `node_modules` first, then `package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock`. Bun lockfiles are not read yet.
 - Uses the public npm registry (`registry.npmjs.org`) only. Private registries, authentication, proxies, and offline mode are not supported; private packages usually appear as warnings.
 - npm aliases (`npm:`), git URLs, tarballs, and `workspace:`/`file:`/`link:` ranges are not reliably analyzed unless installed metadata is available. Non-registry ranges are skipped during automatic upgrades.
 - Does not perform code analysis, AST parsing, or codemods.
@@ -528,10 +603,12 @@ The tool detects the package manager from:
 - Checks `engines.node` only for suggested target versions and reports a warning. It does not enforce the engine requirement, and it does not analyze the rest of the application runtime.
 - Checks `@types/react` and `@types/react-dom` by major version only. It does not check TypeScript compiler compatibility or other type packages.
 - Does not upgrade React itself; the target React version is only used for compatibility checking.
-- Companion analysis uses the ranges declared in `package.json`, not necessarily the exact installed companion version. It reports existing companion upgrades and new peer dependencies for the default nearest target, but does not resolve cross-package peer conflicts automatically.
+- Companion analysis uses the ranges declared in `package.json`, not necessarily the exact installed companion version. It reports existing companion upgrades and new peer dependencies for the default nearest target.
+- Peer conflict detection evaluates the nearest upgrade targets only; it is not a full npm peer resolver. Use `npm ls` for the final installed graph.
 - Does not account for npm `overrides` or Yarn `resolutions`.
 - `--fix=nearest` picks the lowest version that supports the target React version; `--fix=latest` may cross major versions. Prefer `nearest` for frameworks and review the diff.
-- `--fix` writes `package.json` before running install. If install fails, the file is not rolled back automatically; use version control or restore a backup.
+- `--fix` backs up `package.json` and restores it if install fails. Keep the project under version control anyway.
+- `--dry-run` requires `--fix=nearest` or `--fix=latest` and never writes or installs.
 - Without `--strict`, unknown checks and warnings can still exit `0` if no **known** incompatibility was found. Use `--strict` for a hard CI gate.
 - Does not perform security, license, or vulnerability audits.
 - Compatibility is based on published peer dependency ranges. A package may work with a newer React version without declaring it yet.

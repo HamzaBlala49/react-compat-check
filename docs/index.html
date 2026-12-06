@@ -60,7 +60,7 @@
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "react-compat-check",
-        "softwareVersion": "1.2.0",
+        "softwareVersion": "1.3.0",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
         "description": "Check React dependency compatibility and upgrade safely.",
@@ -179,7 +179,7 @@
         <div class="hero-copy reveal">
           <div class="eyebrow">
             <span class="status-dot" aria-hidden="true"></span>
-            <span>v1.2.0</span>
+            <span>v1.3.0</span>
             <span class="eyebrow-sep" aria-hidden="true"></span>
             <span>Node 18+</span>
             <span class="eyebrow-sep" aria-hidden="true"></span>
@@ -384,8 +384,8 @@
             </span>
             <h3>Fast and resilient</h3>
             <p>
-              Abbreviated npm metadata, gzip, bounded concurrency, retries, and a one-hour disk
-              cache keep repeated runs nearly instant.
+              Abbreviated npm metadata, gzip, bounded concurrency, retries, lockfile resolution, and
+              a one-hour disk cache keep repeated runs nearly instant.
             </p>
             <span class="feature-tag">Built for real projects</span>
           </article>
@@ -396,8 +396,8 @@
             </span>
             <h3>CI-ready JSON</h3>
             <p>
-              Stable schema, warnings, companion details, manual-review reasons, and predictable
-              exit codes for pipelines.
+              Stable schema, warnings, companion details, transitive conflicts, peer conflicts,
+              manual-review reasons, and predictable exit codes.
             </p>
             <span class="feature-tag">Automate with confidence</span>
           </article>
@@ -851,6 +851,14 @@
             <span>Skip Node engine checks for suggested targets.</span>
           </div>
           <div class="option">
+            <code>--deep</code>
+            <span>Scan installed transitive dependencies for React conflicts.</span>
+          </div>
+          <div class="option">
+            <code>--dry-run</code>
+            <span>Preview --fix changes without writing or installing.</span>
+          </div>
+          <div class="option">
             <code>--path &lt;dir&gt;</code>
             <span>Analyze another project directory.</span>
           </div>
@@ -896,6 +904,22 @@
             <div class="faq-answer">
               No. You choose the target React version; the CLI checks and upgrades the dependencies
               around it. Upgrade React separately when you are ready.
+            </div>
+          </details>
+          <details>
+            <summary>Can it scan transitive dependencies?</summary>
+            <div class="faq-answer">
+              Yes, with <code>--deep</code>. It walks installed <code>node_modules</code> and
+              reports transitive React peer conflicts with their dependency chain. Those conflicts
+              are not auto-fixed; use <code>overrides</code>/<code>resolutions</code> or dedupe the
+              graph.
+            </div>
+          </details>
+          <details>
+            <summary>Can I preview an upgrade before changing files?</summary>
+            <div class="faq-answer">
+              Yes. Use <code>--fix=nearest --dry-run</code> to see the planned packages without
+              writing <code>package.json</code> or running install.
             </div>
           </details>
           <details>

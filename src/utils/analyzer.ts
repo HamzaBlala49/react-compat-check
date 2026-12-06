@@ -7,6 +7,9 @@ import {
 import { analyzeDependency, isReactRelatedPackage } from './compatibility.js';
 import { mapWithConcurrency } from './concurrency.js';
 import { detectFrameworks } from './frameworks.js';
+import { readLockfileVersions } from './lockfile.js';
+import { findPeerConflicts } from './peer-conflicts.js';
+import { scanTransitiveDependencies } from './transitive.js';
 import { isTypeDefinitionPackage } from './types-packages.js';
 import type {
   AnalysisResult,
@@ -14,6 +17,7 @@ import type {
   AnalysisWarning,
   DependencyAnalysis,
   PackageJson,
+  TransitiveDependency,
 } from '../types/index.js';
 
 /**
@@ -62,6 +66,9 @@ export async function analyzeProject(
     }))
   );
 
+  const needsLockfile = localDependencies.some(({ installedPackage }) => !installedPackage);
+  const lockfile = needsLockfile ? await readLockfileVersions(projectPath) : null;
+
   const candidates = localDependencies.filter(({ dep, installedPackage }) => {
     if (!installedPackage) {
       return true;
@@ -79,6 +86,7 @@ export async function analyzeProject(
     async ({ dep, installedPackage }) =>
       analyzeDependency(dep.name, dep.version, targetReactVersion, dep.type, projectDependencies, {
         installedPackage,
+        lockedVersion: lockfile?.versions.get(dep.name) ?? null,
         registry: options.registry,
         includePrerelease: options.includePrerelease,
         checkEngines: options.checkEngines,
@@ -109,10 +117,35 @@ export async function analyzeProject(
     });
   }
 
-  const hasIncompatible = reactRelatedResults.some(r => r.status === 'incompatible');
+  let transitiveDependencies: TransitiveDependency[] = [];
+
+  if (options.deep) {
+    if (!localDependencies.some(({ installedPackage }) => installedPackage)) {
+      warnings.push({
+        packageName: 'node_modules',
+        message:
+          'Deep scan skipped because no installed packages were found. Run npm install first.',
+      });
+    } else {
+      transitiveDependencies = await scanTransitiveDependencies({
+        projectPath,
+        targetReactVersion,
+        directDependencies: filteredDeps.map(dep => ({ name: dep.name })),
+        includePrerelease: options.includePrerelease,
+        maxDepth: options.deepDepth,
+      });
+    }
+  }
+
+  const peerConflicts = findPeerConflicts(reactRelatedResults);
+  const hasIncompatible =
+    reactRelatedResults.some(r => r.status === 'incompatible') ||
+    transitiveDependencies.some(dependency => dependency.status === 'incompatible') ||
+    peerConflicts.length > 0;
   const knownPackageNames = new Set(reactRelatedResults.map(result => result.name));
   const hasUnknown =
     reactRelatedResults.some(r => r.status === 'unknown') ||
+    transitiveDependencies.some(dependency => dependency.status === 'unknown') ||
     warnings.some(warning => !knownPackageNames.has(warning.packageName));
 
   return {
@@ -121,7 +154,10 @@ export async function analyzeProject(
     currentReactRange,
     nodeVersion: process.versions.node,
     frameworks: detectFrameworks(packageJson),
+    lockfile: lockfile?.source ?? null,
     dependencies: reactRelatedResults,
+    transitiveDependencies,
+    peerConflicts,
     hasIncompatible,
     hasUnknown,
     warnings,

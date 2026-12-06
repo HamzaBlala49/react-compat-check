@@ -1,5 +1,6 @@
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import * as semver from 'semver';
 import type { PackageJson, DependencyType, PackageManager } from '../types/index.js';
@@ -62,6 +63,58 @@ export async function readInstalledPackage(
       return JSON.parse(content.replace(/^\uFEFF/, '')) as PackageJson;
     } catch {
       // Try the next node_modules directory (monorepo hoisting).
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Read a package.json by absolute path.
+ */
+export async function readPackageJsonAtPath(packageJsonPath: string): Promise<PackageJson | null> {
+  try {
+    const content = await readFile(packageJsonPath, 'utf-8');
+    return JSON.parse(content.replace(/^\uFEFF/, '')) as PackageJson;
+  } catch {
+    return null;
+  }
+}
+
+function isSafePackageName(packageName: string): boolean {
+  return /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+$/i.test(packageName);
+}
+
+/**
+ * Resolve an installed dependency's package.json path. Uses Node's resolver
+ * first (which handles pnpm symlinks) and falls back to ancestor node_modules.
+ */
+export function resolveInstalledPackagePath(
+  packageName: string,
+  projectPath: string = process.cwd(),
+  fromDirectory: string = projectPath
+): string | null {
+  if (!isSafePackageName(packageName)) {
+    return null;
+  }
+
+  const bases = [fromDirectory, projectPath];
+
+  for (const base of bases) {
+    try {
+      const requireFromBase = createRequire(join(base, 'package.json'));
+      return requireFromBase.resolve(`${packageName}/package.json`);
+    } catch {
+      // Fall through to a direct node_modules lookup.
+    }
+  }
+
+  for (const nodeModulesPath of getNodeModulesPaths(projectPath)) {
+    const packageJsonPath = resolve(nodeModulesPath, ...packageName.split('/'), 'package.json');
+    const relativePath = relative(nodeModulesPath, packageJsonPath);
+
+    if (!relativePath.startsWith('..') && !isAbsolute(relativePath)) {
+      return packageJsonPath;
     }
   }
 

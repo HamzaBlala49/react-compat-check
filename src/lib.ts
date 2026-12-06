@@ -46,3 +46,6 @@ export {
 } from './utils/package-urls.js';
 export { detectFrameworks } from './utils/frameworks.js';
 export { isTypeDefinitionPackage } from './utils/types-packages.js';
+export { readLockfileVersions, type LockfileVersions } from './utils/lockfile.js';
+export { scanTransitiveDependencies } from './utils/transitive.js';
+export { findPeerConflicts } from './utils/peer-conflicts.js';
