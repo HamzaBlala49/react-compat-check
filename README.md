@@ -2,7 +2,9 @@
 
 A CLI tool to analyze React project dependencies and determine compatibility with a target React version.
 
-It checks the React peer dependency range of every React-related package, shows which packages need attention, suggests upgrade targets, and can apply the upgrades for you.
+React upgrades usually fail at the dependency layer before code migration starts. It checks the React peer dependency range of every React-related package, shows which packages need attention, suggests upgrade targets, and can apply the upgrades for you.
+
+It is a pre-flight check for dependencies, not a full migration tool. Use it before framework upgrade guides, codemods, and tests.
 
 [Landing page](https://hamzablala49.github.io/react-compat-check/) · [GitHub](https://github.com/HamzaBlala49/react-compat-check) · [npm](https://www.npmjs.com/package/react-compat-check)
 
@@ -20,6 +22,7 @@ It checks the React peer dependency range of every React-related package, shows 
 - Strategy-first interactive flow instead of one prompt per package
 - Manual review guidance with official docs links and a copy-ready AI prompt when npm metadata cannot confirm support
 - Machine-readable JSON output for CI
+- Dependency-level scanning for Next.js, Remix, Vite, CRA, Astro, Gatsby, and React Native projects
 - Fast registry access: abbreviated npm metadata, gzip, bounded concurrency, retries, and a local cache
 - Interactive upgrades return exit code `0` only when the upgrade succeeds
 
@@ -37,6 +40,10 @@ yarn dlx react-compat-check
 pnpm dlx react-compat-check
 bunx react-compat-check
 ```
+
+### Why not just `npm outdated`?
+
+`npm outdated` tells you what is newer. It does not tell you whether an update supports React 19, whether the latest release dropped React support, or whether companion packages need to move together. `react-compat-check` focuses on that compatibility layer.
 
 ## Usage
 
@@ -70,6 +77,8 @@ Accepted version formats:
 - Major: `18`, `19`
 - Minor: `18.2`
 - Exact: `18.2.0`
+
+The interactive picker lists stable releases. You can pass an exact prerelease with `--react`, but results may be conservative because package peer ranges often target specific RC builds.
 
 ### Command line options
 
@@ -115,6 +124,26 @@ npx react-compat-check --react 19 --compact
 # Analyze another project directory
 npx react-compat-check --path ../my-app --react 19
 ```
+
+### Recommended upgrade workflow
+
+1. Run a read-only report first:
+
+   ```bash
+   npx react-compat-check --react 19 --fix=none
+   ```
+
+2. Review incompatible packages and any **Manual review needed** items.
+3. Create a branch and apply the safe upgrades:
+
+   ```bash
+   git switch -c chore/react-19-upgrade
+   npx react-compat-check --react 19 --fix=nearest
+   ```
+
+4. Follow your framework's official upgrade guide and any required codemods.
+5. Run your test suite and smoke-test the app.
+6. Upgrade React itself when the dependency graph is ready.
 
 ## Output
 
@@ -325,6 +354,45 @@ When a package needs manual review, `manualReview` contains its reasons and docu
 8. Displays the report and offers upgrade options.
 9. Updates `package.json` and runs the detected package manager's install command.
 
+### Framework support
+
+`react-compat-check` works at the dependency layer. It can scan any project whose packages publish React peer ranges, including Next.js, Remix, Vite, Create React App, Astro, Gatsby, and React Native projects.
+
+It does **not** replace framework upgrade guides, codemods, or tests. It tells you which dependencies need attention before you follow those guides.
+
+| Framework    | Dependency scan                                             | Framework-specific migration                                                     |
+| ------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Next.js      | Yes — `next` is checked when it declares a React peer range | Not covered: App Router, Server Components, async params, caching, `next.config` |
+| Remix        | Yes                                                         | Not covered: route and data APIs                                                 |
+| Vite / CRA   | Yes                                                         | Not covered: build and plugin configuration                                      |
+| Astro        | Yes, for React integration packages                         | Not covered: islands and integration configuration                               |
+| Gatsby       | Yes                                                         | Not covered: Gatsby APIs and plugin behavior                                     |
+| React Native | Partial — package peer ranges only                          | Not covered: native code, runtime APIs, or native build behavior                 |
+
+#### Next.js
+
+```bash
+npx react-compat-check --react 19 --include-dev
+```
+
+- `next` itself is analyzed like any other dependency when it declares a React peer range.
+- UI, state, form, and testing libraries with React peer dependencies are analyzed.
+- `@types/react` does not declare a React peer range, so it is not analyzed by this tool.
+- Next.js releases often declare a specific React 19 RC range. A Next.js version that only supports an RC will be marked incompatible with stable React 19. Upgrade Next.js and React together following the official guide.
+- For example, `next@15.0.0` declares a React 19 RC peer range, so it is flagged when checking against stable React 19. A newer Next.js release is the actual fix.
+- Use `--fix=nearest` when the framework itself is incompatible. `--fix=latest` may propose a major framework upgrade.
+- This tool will not detect App Router, Server Component, async request API, caching behavior, or Node engine requirement changes. Check the Next.js upgrade guide for those.
+
+#### Monorepos
+
+Run the tool from the package directory or point it at the package:
+
+```bash
+npx react-compat-check --react 19 --path packages/my-app
+```
+
+Hoisted `node_modules` directories are supported. `workspace:`, `file:`, `link:`, and other non-registry ranges are scanned but skipped during automatic upgrades.
+
 ### Performance
 
 - Registry requests use npm's abbreviated metadata format and gzip/brotli compression.
@@ -352,16 +420,18 @@ The tool detects the package manager from:
 
 ## Limitations
 
+- Only analyzes **direct dependencies** listed in `package.json`; transitive peer dependencies are not checked.
 - Only analyzes packages that declare `react` or `react-dom` as a peer dependency.
 - Uses the installed package's peer range when available; otherwise falls back to the declared range.
-- Does not perform code analysis or AST parsing.
-- Does not support React Native-specific analysis.
-- Does not include framework-specific logic (Next.js, Remix, etc.).
+- Does not perform code analysis, AST parsing, or codemods.
+- Does not detect framework-specific breaking changes such as Next.js App Router / RSC changes, Remix data APIs, or Gatsby APIs. Follow the framework upgrade guide separately.
+- React Native projects can be scanned at the dependency level, but native code, runtime APIs, and native build behavior are not analyzed.
+- Does not check `engines.node`, TypeScript types, or `@types/react` compatibility.
 - Does not upgrade React itself; the target React version is only used for compatibility checking.
 - `workspace:`, `file:`, `link:`, and other non-registry ranges are skipped during upgrades instead of being rewritten.
 - Companion analysis uses the ranges declared in `package.json`, not necessarily the exact installed companion version.
 - Compatibility is based on published peer dependency ranges. A package may work with a newer React version without declaring it yet.
-- When support cannot be confirmed from npm metadata, the tool reports **Manual review needed** and generates an AI review prompt instead of guessing.
+- When support cannot be confirmed from npm metadata, the tool reports **Manual review needed** and generates an AI review prompt instead of guessing. This is a deliberate safety choice, not a guarantee that the package is incompatible.
 
 ## Landing page
 
@@ -378,7 +448,7 @@ To deploy from GitHub:
 1. Push the branch to GitHub.
 2. Open **Settings → Pages**.
 3. Choose **Deploy from a branch**.
-4. Select `main` and the `/docs` folder.
+4. Select `main` after merging (or the feature branch for a preview) and the `/docs` folder.
 5. Save and wait for the Pages URL.
 
 If you use a custom domain, update the canonical, Open Graph, and Twitter URLs in `docs/index.html`.
