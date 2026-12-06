@@ -1,134 +1,300 @@
-import { request } from 'undici';
-import type { NpmPackageMetadata } from '../types/index.js';
+import * as semver from 'semver';
+import { DEFAULT_CACHE_TTL_MS, readCache, writeCache } from './cache.js';
+import type { NpmPackageMetadata, RegistryOptions } from '../types/index.js';
 
 const NPM_REGISTRY_URL = 'https://registry.npmjs.org';
+const ABBREVIATED_METADATA = 'application/vnd.npm.install-v1+json';
+const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_RETRIES = 2;
+const DEFAULT_RETRY_DELAY_MS = 300;
+const MAX_RETRY_DELAY_MS = 5_000;
+
+const memoryCache = new Map<string, NpmPackageMetadata>();
+const inFlightRequests = new Map<string, Promise<NpmPackageMetadata>>();
+
+export class PackageNotFoundError extends Error {
+  constructor(packageName: string) {
+    super(`Package "${packageName}" not found in npm registry`);
+    this.name = 'PackageNotFoundError';
+  }
+}
+
+export class RegistryError extends Error {
+  statusCode?: number;
+  retryAfterMs?: number;
+
+  constructor(message: string, statusCode?: number, retryAfterMs?: number) {
+    super(message);
+    this.name = 'RegistryError';
+    this.statusCode = statusCode;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1_000);
+  }
+
+  const date = Date.parse(value);
+  if (!Number.isNaN(date)) {
+    return Math.max(0, date - Date.now());
+  }
+
+  return undefined;
+}
+
+function getRetryDelay(attempt: number, retryAfterMs?: number, baseDelayMs?: number): number {
+  if (retryAfterMs !== undefined) {
+    return Math.min(retryAfterMs, MAX_RETRY_DELAY_MS);
+  }
+
+  const baseDelay = baseDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+  if (baseDelay <= 0) {
+    return 0;
+  }
+
+  const base = baseDelay * 2 ** attempt;
+  const jitter = Math.floor(Math.random() * 100);
+  return Math.min(base + jitter, MAX_RETRY_DELAY_MS);
+}
+
+function isRetryable(error: unknown): boolean {
+  if (error instanceof RegistryError) {
+    if (error.statusCode === undefined) {
+      return true;
+    }
+    return [408, 425, 429, 500, 502, 503, 504].includes(error.statusCode);
+  }
+
+  return true;
+}
+
+async function requestMetadata(
+  packageName: string,
+  options: RegistryOptions
+): Promise<NpmPackageMetadata> {
+  const url = `${NPM_REGISTRY_URL}/${encodeURIComponent(packageName)}`;
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const signal = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
+
+  let response: Response;
+
+  try {
+    response = await fetchImpl(url, {
+      headers: {
+        Accept: ABBREVIATED_METADATA,
+        'User-Agent': 'react-compat-check',
+      },
+      signal,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new RegistryError(`Failed to reach npm registry for "${packageName}": ${message}`);
+  }
+
+  if (response.status === 404) {
+    throw new PackageNotFoundError(packageName);
+  }
+
+  if (!response.ok) {
+    const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'));
+    throw new RegistryError(
+      `Failed to fetch metadata for "${packageName}": HTTP ${response.status}`,
+      response.status,
+      retryAfterMs
+    );
+  }
+
+  try {
+    return (await response.json()) as NpmPackageMetadata;
+  } catch {
+    throw new RegistryError(`Invalid npm registry response for "${packageName}"`);
+  }
+}
+
+async function loadMetadata(
+  packageName: string,
+  options: RegistryOptions
+): Promise<NpmPackageMetadata> {
+  const cacheEnabled = options.cache !== false;
+  const cacheKey = `packument:${packageName}`;
+
+  if (cacheEnabled && !options.refresh) {
+    const cached = await readCache<NpmPackageMetadata>(
+      cacheKey,
+      DEFAULT_CACHE_TTL_MS,
+      options.cacheDir
+    );
+
+    if (cached) {
+      return cached;
+    }
+  }
+
+  const retries = options.retries ?? DEFAULT_RETRIES;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      const metadata = await requestMetadata(packageName, options);
+
+      if (cacheEnabled) {
+        await writeCache(cacheKey, metadata, options.cacheDir);
+      }
+
+      return metadata;
+    } catch (error) {
+      lastError = error;
+
+      if (error instanceof PackageNotFoundError || !isRetryable(error) || attempt === retries) {
+        throw error;
+      }
+
+      const retryAfterMs = error instanceof RegistryError ? error.retryAfterMs : undefined;
+      await sleep(getRetryDelay(attempt, retryAfterMs, options.retryDelayMs));
+    }
+  }
+
+  throw lastError;
+}
 
 /**
- * Cache for package metadata to avoid repeated requests
+ * Fetch package metadata from npm registry.
+ *
+ * Uses the abbreviated packument format (the same one `npm install` uses),
+ * which is significantly smaller than the full metadata document. Node's
+ * global fetch negotiates and decompresses gzip/brotli automatically.
  */
-const metadataCache = new Map<string, NpmPackageMetadata>();
+export async function fetchPackageMetadata(
+  packageName: string,
+  options: RegistryOptions = {}
+): Promise<NpmPackageMetadata> {
+  if (options.refresh) {
+    memoryCache.delete(packageName);
+  }
 
-/**
- * Fetch package metadata from npm registry
- */
-export async function fetchPackageMetadata(packageName: string): Promise<NpmPackageMetadata> {
-  const cached = metadataCache.get(packageName);
+  const cached = memoryCache.get(packageName);
   if (cached) {
     return cached;
   }
 
-  const url = `${NPM_REGISTRY_URL}/${encodeURIComponent(packageName)}`;
-
-  const { statusCode, body } = await request(url, {
-    headers: {
-      Accept: 'application/json',
-    },
-  });
-
-  if (statusCode === 404) {
-    throw new Error(`Package "${packageName}" not found in npm registry`);
+  const pending = inFlightRequests.get(packageName);
+  if (pending) {
+    return pending;
   }
 
-  if (statusCode !== 200) {
-    throw new Error(`Failed to fetch metadata for "${packageName}": HTTP ${statusCode}`);
-  }
+  const request = loadMetadata(packageName, options)
+    .then(metadata => {
+      memoryCache.set(packageName, metadata);
+      return metadata;
+    })
+    .finally(() => {
+      inFlightRequests.delete(packageName);
+    });
 
-  const data = (await body.json()) as NpmPackageMetadata;
-  metadataCache.set(packageName, data);
-
-  return data;
+  inFlightRequests.set(packageName, request);
+  return request;
 }
 
 /**
- * Fetch all available React versions from npm registry
+ * Clear in-memory metadata. Useful in tests and long-running processes.
  */
-export async function fetchReactVersions(): Promise<string[]> {
-  const metadata = await fetchPackageMetadata('react');
-  const versions = Object.keys(metadata.versions);
-
-  // Sort versions in descending order (newest first)
-  return versions.sort((a, b) => {
-    const aParts = a.split('.').map(p => parseInt(p, 10) || 0);
-    const bParts = b.split('.').map(p => parseInt(p, 10) || 0);
-
-    for (let i = 0; i < Math.max(aParts.length, bParts.length); i++) {
-      const aVal = aParts[i] || 0;
-      const bVal = bParts[i] || 0;
-      if (aVal !== bVal) {
-        return bVal - aVal;
-      }
-    }
-    return 0;
-  });
+export function clearRegistryCache(): void {
+  memoryCache.clear();
+  inFlightRequests.clear();
 }
 
 /**
- * Get the latest version of a package
+ * Fetch all available React versions from npm registry, newest first.
  */
-export async function getLatestVersion(packageName: string): Promise<string> {
-  const metadata = await fetchPackageMetadata(packageName);
+export async function fetchReactVersions(options: RegistryOptions = {}): Promise<string[]> {
+  const metadata = await fetchPackageMetadata('react', options);
+  return Object.keys(metadata.versions)
+    .filter(v => semver.valid(v))
+    .sort(semver.rcompare);
+}
+
+/**
+ * Get the latest version of a package.
+ */
+export async function getLatestVersion(
+  packageName: string,
+  options: RegistryOptions = {}
+): Promise<string> {
+  const metadata = await fetchPackageMetadata(packageName, options);
   return metadata['dist-tags'].latest;
 }
 
 /**
- * Get major React versions (latest of each major version)
+ * Get the latest stable version of each React major.
  */
-export async function getMajorReactVersions(): Promise<string[]> {
-  const allVersions = await fetchReactVersions();
+export async function getMajorReactVersions(options: RegistryOptions = {}): Promise<string[]> {
+  const allVersions = await fetchReactVersions(options);
   const majorVersions = new Map<number, string>();
 
   for (const version of allVersions) {
-    // Skip pre-release versions for major version display
-    if (version.includes('-')) continue;
+    if (semver.prerelease(version)) {
+      continue;
+    }
 
-    const major = parseInt(version.split('.')[0], 10);
+    const major = semver.major(version);
     if (!majorVersions.has(major)) {
       majorVersions.set(major, version);
     }
   }
 
-  // Return sorted by major version descending
   return Array.from(majorVersions.entries())
     .sort((a, b) => b[0] - a[0])
-    .map(([_, version]) => version);
+    .map(([, version]) => version);
 }
 
 /**
- * Resolve a version string (could be major like "18" or exact like "18.2.0")
- * to an exact version
+ * Resolve a version string (major like "18", partial like "18.2", or
+ * exact like "18.2.0") to an exact React version.
  */
-export async function resolveReactVersion(versionInput: string): Promise<string> {
-  const allVersions = await fetchReactVersions();
+export async function resolveReactVersion(
+  versionInput: string,
+  options: RegistryOptions = {}
+): Promise<string> {
+  const normalizedInput = versionInput.trim().replace(/^v/i, '');
+  const allVersions = await fetchReactVersions(options);
 
-  // If it's already an exact version, verify it exists
-  if (allVersions.includes(versionInput)) {
-    return versionInput;
+  if (allVersions.includes(normalizedInput)) {
+    return normalizedInput;
   }
 
-  // If it's a major version (e.g., "18" or "19")
-  const majorMatch = versionInput.match(/^(\d+)$/);
+  const majorMatch = normalizedInput.match(/^(\d+)$/);
   if (majorMatch) {
-    const major = parseInt(majorMatch[1], 10);
-    // Find the latest stable version for this major
-    const latestForMajor = allVersions.find(v => {
-      if (v.includes('-')) return false;
-      return parseInt(v.split('.')[0], 10) === major;
-    });
+    const major = Number.parseInt(majorMatch[1], 10);
+    const latestForMajor = allVersions.find(
+      v => !semver.prerelease(v) && semver.major(v) === major
+    );
 
     if (latestForMajor) {
       return latestForMajor;
     }
   }
 
-  // If it's a partial version like "18.2", find the latest patch
-  const partialMatch = versionInput.match(/^(\d+)\.(\d+)$/);
+  const partialMatch = normalizedInput.match(/^(\d+)\.(\d+)$/);
   if (partialMatch) {
     const [, major, minor] = partialMatch;
-    const latestPatch = allVersions.find(v => {
-      if (v.includes('-')) return false;
-      const [vMajor, vMinor] = v.split('.');
-      return vMajor === major && vMinor === minor;
-    });
+    const latestPatch = allVersions.find(
+      v =>
+        !semver.prerelease(v) &&
+        semver.major(v) === Number(major) &&
+        semver.minor(v) === Number(minor)
+    );
 
     if (latestPatch) {
       return latestPatch;

@@ -1,6 +1,7 @@
-import { readFile, access, writeFile } from 'fs/promises';
-import { constants } from 'fs';
-import { join } from 'path';
+import { access, readFile, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import * as semver from 'semver';
 import type { PackageJson, DependencyType, PackageManager } from '../types/index.js';
 
 /**
@@ -11,29 +12,93 @@ export async function readPackageJson(projectPath: string = process.cwd()): Prom
 
   try {
     const content = await readFile(packageJsonPath, 'utf-8');
-    return JSON.parse(content) as PackageJson;
+    return JSON.parse(content.replace(/^\uFEFF/, '')) as PackageJson;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       throw new Error('No package.json found in the current directory');
+    }
+    if (error instanceof SyntaxError) {
+      throw new Error(`Invalid package.json: ${error.message}`);
     }
     throw new Error(`Failed to read package.json: ${(error as Error).message}`);
   }
 }
 
+function getNodeModulesPaths(projectPath: string): string[] {
+  const paths: string[] = [];
+  let current = resolve(projectPath);
+
+  while (true) {
+    paths.push(join(current, 'node_modules'));
+    const parent = dirname(current);
+    if (parent === current) {
+      break;
+    }
+    current = parent;
+  }
+
+  return paths;
+}
+
 /**
- * Write updated package.json to disk
+ * Read the package.json of an installed dependency.
+ * Searches the project's node_modules first, then ancestor directories to
+ * support monorepo hoisting.
+ */
+export async function readInstalledPackage(
+  packageName: string,
+  projectPath: string = process.cwd()
+): Promise<PackageJson | null> {
+  for (const nodeModulesPath of getNodeModulesPaths(projectPath)) {
+    const packageJsonPath = resolve(nodeModulesPath, ...packageName.split('/'), 'package.json');
+    const relativePath = relative(nodeModulesPath, packageJsonPath);
+
+    if (relativePath.startsWith('..') || isAbsolute(relativePath)) {
+      continue;
+    }
+
+    try {
+      const content = await readFile(packageJsonPath, 'utf-8');
+      return JSON.parse(content.replace(/^\uFEFF/, '')) as PackageJson;
+    } catch {
+      // Try the next node_modules directory (monorepo hoisting).
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Write updated package.json to disk while preserving indentation, line endings,
+ * trailing newline, and BOM when possible.
  */
 export async function writePackageJson(
   packageJson: PackageJson,
   projectPath: string = process.cwd()
 ): Promise<void> {
   const packageJsonPath = join(projectPath, 'package.json');
-  const content = JSON.stringify(packageJson, null, 2) + '\n';
+  let existing = '';
+
+  try {
+    existing = await readFile(packageJsonPath, 'utf-8');
+  } catch {
+    // A new file will be created with defaults.
+  }
+
+  const indentMatch = existing.match(/^([ \t]+)"/m);
+  const indent = indentMatch ? indentMatch[1] : '  ';
+  const eol = existing.includes('\r\n') ? '\r\n' : '\n';
+  const bom = existing.charCodeAt(0) === 0xfeff ? '\uFEFF' : '';
+  const trailingNewline = existing === '' || existing.endsWith('\n') ? eol : '';
+  const content =
+    bom + JSON.stringify(packageJson, null, indent).replace(/\n/g, eol) + trailingNewline;
+
   await writeFile(packageJsonPath, content, 'utf-8');
 }
 
 /**
- * Get dependencies from package.json based on options
+ * Get dependencies from package.json based on options.
+ * A package that appears in multiple sections is included only once.
  */
 export function getDependencies(
   packageJson: PackageJson,
@@ -43,41 +108,74 @@ export function getDependencies(
   }
 ): Array<{ name: string; version: string; type: DependencyType }> {
   const dependencies: Array<{ name: string; version: string; type: DependencyType }> = [];
+  const seen = new Set<string>();
 
-  // Always include regular dependencies
-  if (packageJson.dependencies) {
-    for (const [name, version] of Object.entries(packageJson.dependencies)) {
-      dependencies.push({ name, version, type: 'dependencies' });
+  const addDependencies = (
+    entries: Record<string, string> | undefined,
+    type: DependencyType
+  ): void => {
+    if (!entries) {
+      return;
     }
+
+    for (const [name, version] of Object.entries(entries)) {
+      if (seen.has(name)) {
+        continue;
+      }
+      seen.add(name);
+      dependencies.push({ name, version, type });
+    }
+  };
+
+  addDependencies(packageJson.dependencies, 'dependencies');
+
+  if (options.includeDev) {
+    addDependencies(packageJson.devDependencies, 'devDependencies');
   }
 
-  // Include dev dependencies if flag is set
-  if (options.includeDev && packageJson.devDependencies) {
-    for (const [name, version] of Object.entries(packageJson.devDependencies)) {
-      dependencies.push({ name, version, type: 'devDependencies' });
-    }
-  }
-
-  // Include optional dependencies if flag is set
-  if (options.includeOptional && packageJson.optionalDependencies) {
-    for (const [name, version] of Object.entries(packageJson.optionalDependencies)) {
-      dependencies.push({ name, version, type: 'optionalDependencies' });
-    }
+  if (options.includeOptional) {
+    addDependencies(packageJson.optionalDependencies, 'optionalDependencies');
   }
 
   return dependencies;
 }
 
 /**
- * Detect the package manager being used in the project
+ * Get the React range declared by the project, if any.
+ */
+export function getDeclaredReactRange(packageJson: PackageJson): string | null {
+  return (
+    packageJson.dependencies?.react ??
+    packageJson.devDependencies?.react ??
+    packageJson.peerDependencies?.react ??
+    packageJson.optionalDependencies?.react ??
+    null
+  );
+}
+
+/**
+ * Detect the package manager being used in the project.
  */
 export async function detectPackageManager(
   projectPath: string = process.cwd()
 ): Promise<PackageManager> {
+  try {
+    const packageJson = await readPackageJson(projectPath);
+    const declared = packageJson.packageManager?.split('@')[0];
+    if (declared === 'npm' || declared === 'yarn' || declared === 'pnpm' || declared === 'bun') {
+      return declared;
+    }
+  } catch {
+    // package.json may not exist; fall back to lockfiles.
+  }
+
   const lockFiles: Array<{ file: string; manager: PackageManager }> = [
     { file: 'pnpm-lock.yaml', manager: 'pnpm' },
     { file: 'yarn.lock', manager: 'yarn' },
+    { file: 'bun.lockb', manager: 'bun' },
+    { file: 'bun.lock', manager: 'bun' },
     { file: 'package-lock.json', manager: 'npm' },
+    { file: 'npm-shrinkwrap.json', manager: 'npm' },
   ];
 
   for (const { file, manager } of lockFiles) {
@@ -85,16 +183,15 @@ export async function detectPackageManager(
       await access(join(projectPath, file), constants.F_OK);
       return manager;
     } catch {
-      // File doesn't exist, continue checking
+      // File doesn't exist, continue checking.
     }
   }
 
-  // Default to npm if no lockfile is found
   return 'npm';
 }
 
 /**
- * Get the install command for a package manager
+ * Get the install command for a package manager.
  */
 export function getInstallCommand(packageManager: PackageManager): string {
   switch (packageManager) {
@@ -102,6 +199,8 @@ export function getInstallCommand(packageManager: PackageManager): string {
       return 'yarn install';
     case 'pnpm':
       return 'pnpm install';
+    case 'bun':
+      return 'bun install';
     case 'npm':
     default:
       return 'npm install';
@@ -109,13 +208,41 @@ export function getInstallCommand(packageManager: PackageManager): string {
 }
 
 /**
- * Extract the installed version from a version range
- * This is a simplified extraction - in a real scenario, you'd read from node_modules
+ * Get an executable and argument list for the install command.
+ * Using an argument list avoids shell escaping issues.
+ */
+export function getInstallInvocation(packageManager: PackageManager): {
+  command: string;
+  args: string[];
+} {
+  switch (packageManager) {
+    case 'yarn':
+      return { command: 'yarn', args: ['install'] };
+    case 'pnpm':
+      return { command: 'pnpm', args: ['install'] };
+    case 'bun':
+      return { command: 'bun', args: ['install'] };
+    case 'npm':
+    default:
+      return { command: 'npm', args: ['install'] };
+  }
+}
+
+/**
+ * Extract the lowest version from a version range.
+ * Kept for backwards compatibility with earlier versions of the API.
  */
 export function extractInstalledVersion(versionRange: string): string {
-  // Remove common prefixes like ^, ~, >=, etc.
+  try {
+    const minimum = semver.minVersion(versionRange);
+    if (minimum) {
+      return minimum.version;
+    }
+  } catch {
+    // workspace:, file:, git URLs, and other non-semver ranges are valid in package.json.
+  }
+
   const cleaned = versionRange.replace(/^[\^~>=<]+/, '');
-  // Return the first version-like pattern
   const match = cleaned.match(/\d+\.\d+\.\d+/);
   return match ? match[0] : versionRange;
 }

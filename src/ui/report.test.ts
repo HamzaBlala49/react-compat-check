@@ -1,0 +1,149 @@
+import chalk from 'chalk';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { renderReport } from './report.js';
+import type { AnalysisResult, DependencyAnalysis } from '../types/index.js';
+
+function makeDependency(
+  overrides: Partial<DependencyAnalysis> & { name: string }
+): DependencyAnalysis {
+  return {
+    declaredRange: '^1.0.0',
+    installedVersion: '1.0.0',
+    versionSource: 'node_modules',
+    status: 'compatible',
+    supportedReactRange: '>=16.8',
+    nearestCompatibleVersion: null,
+    latestCompatibleVersion: '1.0.0',
+    latestVersion: '1.0.0',
+    latestVersionStatus: 'compatible',
+    dependencyType: 'dependencies',
+    requiredUpgradesForNearest: [],
+    requiredUpgradesForLatest: [],
+    requiredUpgradesForLatestCompatible: [],
+    warnings: [],
+    ...overrides,
+  };
+}
+
+const result: AnalysisResult = {
+  targetReactVersion: '19.2.0',
+  currentReactVersion: '18.2.0',
+  currentReactRange: '^18.2.0',
+  dependencies: [
+    makeDependency({
+      name: 'react-select',
+      installedVersion: '5.8.0',
+      status: 'incompatible',
+      supportedReactRange: '^16.8.0 || ^17.0.0 || ^18.0.0',
+      nearestCompatibleVersion: '5.9.0',
+      latestCompatibleVersion: '5.10.2',
+      latestVersion: '5.11.0',
+      latestVersionStatus: 'incompatible',
+    }),
+    makeDependency({
+      name: 'react-final-form',
+      installedVersion: '6.5.9',
+      status: 'incompatible',
+      supportedReactRange: '^16.8.0 || ^17.0.0 || ^18.0.0',
+      nearestCompatibleVersion: '7.0.0',
+      latestCompatibleVersion: '7.0.1',
+      latestVersion: '7.0.1',
+      latestVersionStatus: 'compatible',
+      requiredUpgradesForNearest: [
+        {
+          name: 'final-form',
+          currentVersion: '4.20.10',
+          requiredVersion: '^4.21.0',
+          requiredBy: ['react-final-form'],
+        },
+      ],
+    }),
+    makeDependency({
+      name: 'react-router-dom',
+      installedVersion: '6.20.0',
+      latestCompatibleVersion: '6.20.0',
+      latestVersion: '6.20.0',
+    }),
+  ],
+  hasIncompatible: true,
+  hasUnknown: true,
+  warnings: [{ packageName: 'broken-package', message: 'HTTP 503' }],
+};
+
+beforeEach(() => {
+  chalk.level = 0;
+});
+
+describe('renderReport', () => {
+  it('renders the wide table with React support and fix columns', () => {
+    const output = renderReport(result, { width: 140 });
+
+    expect(output).toContain('React Compatibility Report');
+    expect(output).toContain('Current React 18.2.0 (^18.2.0)');
+    expect(output).toContain('REACT SUPPORT');
+    expect(output).toContain('FIX (NEAREST / LATEST)');
+    expect(output).toContain('react-select');
+    expect(output).toContain('5.9.0 / 5.10.2');
+    expect(output).toContain('Companion upgrades (nearest)');
+    expect(output).toContain('final-form');
+    expect(output).toContain('does not declare React 19.2.0 support');
+    expect(output).toContain('broken-package');
+  });
+
+  it('renders a medium table without the React support column', () => {
+    const output = renderReport(result, { width: 100 });
+
+    expect(output).not.toContain('REACT SUPPORT');
+    expect(output).toContain('FIX (NEAREST / LATEST)');
+    expect(output).toContain('react-select');
+  });
+
+  it('renders a stacked layout on narrow terminals', () => {
+    const output = renderReport(result, { width: 70 });
+
+    expect(output).not.toContain('FIX (NEAREST / LATEST)');
+    expect(output).toContain('React support:');
+    expect(output).toContain('Fix:');
+    expect(output).toContain('Latest:');
+    expect(output).toContain('Companions:');
+    expect(output).toContain('does not declare React 19.2.0 support');
+  });
+
+  it('renders one line per package in compact mode', () => {
+    const output = renderReport(result, { width: 140, compact: true });
+
+    expect(output).not.toContain('FIX (NEAREST / LATEST)');
+    expect(output).toContain('react-select 5.8.0');
+    expect(output).toContain('react-router-dom 6.20.0');
+  });
+
+  it('shows a helpful empty state', () => {
+    const output = renderReport(
+      {
+        targetReactVersion: '19.2.0',
+        currentReactVersion: null,
+        currentReactRange: null,
+        dependencies: [],
+        hasIncompatible: false,
+        hasUnknown: false,
+        warnings: [],
+      },
+      { width: 100 }
+    );
+
+    expect(output).toContain('No React-related dependencies found.');
+    expect(output).toContain('--include-dev');
+  });
+
+  it('does not add next-step hints when the interactive flow will run', () => {
+    const output = renderReport(result, { width: 100, interactive: true });
+
+    expect(output).not.toContain('Next: use --fix');
+  });
+
+  it('can show next-step hints explicitly', () => {
+    const output = renderReport(result, { width: 100, showNextSteps: true });
+
+    expect(output).toContain('Next: use --fix');
+  });
+});

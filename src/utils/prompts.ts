@@ -1,23 +1,40 @@
-import inquirer from 'inquirer';
 import chalk from 'chalk';
-import { getMajorReactVersions, fetchReactVersions } from './registry.js';
+import { fetchReactVersions, getMajorReactVersions } from './registry.js';
 import { collectCompanionUpgrades } from './upgrader.js';
-import type { DependencyAnalysis, UpgradeAction, UpgradeSelection } from '../types/index.js';
+import type {
+  DependencyAnalysis,
+  RegistryOptions,
+  UpgradeAction,
+  UpgradeSelection,
+  UpgradeStrategy,
+} from '../types/index.js';
+
+let inquirerPromise: Promise<typeof import('inquirer').default> | null = null;
+
+async function getInquirer(): Promise<typeof import('inquirer').default> {
+  inquirerPromise ??= import('inquirer').then(module => module.default);
+  return inquirerPromise;
+}
 
 /**
- * Prompt user to select a React version
+ * Prompt the user to select a target React version.
  */
-export async function promptReactVersion(): Promise<string> {
-  const majorVersions = await getMajorReactVersions();
-  const allVersions = await fetchReactVersions();
+export async function promptReactVersion(
+  currentReactRange?: string | null,
+  registryOptions: RegistryOptions = {}
+): Promise<string> {
+  const inquirer = await getInquirer();
+  const majorVersions = await getMajorReactVersions(registryOptions);
+  const allVersions = await fetchReactVersions(registryOptions);
+  const currentMajor = currentReactRange?.match(/(\d+)/)?.[1];
 
-  // Show major versions first, with option to see all
   const choices = [
-    ...majorVersions.slice(0, 5).map(v => ({
-      name: `React ${v} (latest in ${v.split('.')[0]}.x)`,
-      value: v,
+    ...majorVersions.slice(0, 5).map(version => ({
+      name: `React ${version} (latest ${version.split('.')[0]}.x)${
+        currentMajor === version.split('.')[0] ? chalk.dim(' · current major') : ''
+      }`,
+      value: version,
     })),
-    new inquirer.Separator(),
     {
       name: 'See all versions...',
       value: '__all__',
@@ -30,34 +47,88 @@ export async function promptReactVersion(): Promise<string> {
       name: 'version',
       message: 'Select target React version:',
       choices,
+      pageSize: 10,
     },
   ]);
 
-  if (version === '__all__') {
-    // Show all stable versions
-    const stableVersions = allVersions.filter(v => !v.includes('-'));
-
-    const { selectedVersion } = await inquirer.prompt<{ selectedVersion: string }>([
-      {
-        type: 'list',
-        name: 'selectedVersion',
-        message: 'Select React version:',
-        choices: stableVersions.slice(0, 50).map(v => ({
-          name: v,
-          value: v,
-        })),
-        pageSize: 15,
-      },
-    ]);
-
-    return selectedVersion;
+  if (version !== '__all__') {
+    return version;
   }
 
-  return version;
+  const stableVersions = allVersions.filter(v => !v.includes('-'));
+
+  const { selectedVersion } = await inquirer.prompt<{ selectedVersion: string }>([
+    {
+      type: 'list',
+      name: 'selectedVersion',
+      message: 'Select React version:',
+      choices: stableVersions.slice(0, 50).map(v => ({
+        name: v,
+        value: v,
+      })),
+      pageSize: 15,
+    },
+  ]);
+
+  return selectedVersion;
 }
 
 /**
- * Prompt user to select upgrade actions for incompatible packages
+ * Ask once how all incompatible packages should be handled.
+ */
+export async function promptUpgradeStrategy(
+  incompatibleDeps: DependencyAnalysis[]
+): Promise<UpgradeStrategy> {
+  const inquirer = await getInquirer();
+  const nearestCount = incompatibleDeps.filter(dep => dep.nearestCompatibleVersion).length;
+  const latestCount = incompatibleDeps.filter(dep => dep.latestCompatibleVersion).length;
+
+  const choices: Array<{ name: string; value: UpgradeStrategy }> = [];
+
+  if (nearestCount > 0) {
+    choices.push({
+      name: `Upgrade all to nearest compatible (${nearestCount} package${
+        nearestCount === 1 ? '' : 's'
+      })`,
+      value: 'nearest',
+    });
+  }
+
+  if (latestCount > 0) {
+    choices.push({
+      name: `Upgrade all to latest compatible (${latestCount} package${
+        latestCount === 1 ? '' : 's'
+      })`,
+      value: 'latest',
+    });
+  }
+
+  choices.push({
+    name: 'Review packages individually',
+    value: 'review',
+  });
+  choices.push({
+    name: 'Skip upgrades and keep the report',
+    value: 'skip',
+  });
+
+  console.log();
+  const { strategy } = await inquirer.prompt<{ strategy: UpgradeStrategy }>([
+    {
+      type: 'list',
+      name: 'strategy',
+      message: `How do you want to resolve ${incompatibleDeps.length} incompatible package${
+        incompatibleDeps.length === 1 ? '' : 's'
+      }?`,
+      choices,
+    },
+  ]);
+
+  return strategy;
+}
+
+/**
+ * Prompt for an action on each incompatible package.
  */
 export async function promptUpgradeActions(
   incompatibleDeps: DependencyAnalysis[]
@@ -66,11 +137,11 @@ export async function promptUpgradeActions(
     return [];
   }
 
-  console.log();
-  console.log(chalk.bold('Choose upgrade actions for incompatible packages:'));
-  console.log();
-
+  const inquirer = await getInquirer();
   const selections: UpgradeSelection[] = [];
+
+  console.log();
+  console.log(chalk.bold('Review incompatible packages:'));
 
   for (const dep of incompatibleDeps) {
     const choices: Array<{ name: string; value: UpgradeAction }> = [];
@@ -82,21 +153,40 @@ export async function promptUpgradeActions(
       });
     }
 
-    choices.push({
-      name: `Upgrade to latest (${chalk.cyan(dep.latestVersion)})`,
-      value: 'latest',
-    });
+    if (
+      dep.latestCompatibleVersion &&
+      dep.latestCompatibleVersion !== dep.nearestCompatibleVersion
+    ) {
+      choices.push({
+        name: `Upgrade to latest compatible (${chalk.cyan(dep.latestCompatibleVersion)})`,
+        value: 'latest',
+      });
+    }
 
     choices.push({
-      name: 'Skip (ignore, move to next)',
+      name: 'Skip',
       value: 'skip',
     });
+
+    if (choices.length === 1) {
+      console.log(
+        `  ${chalk.yellow('!')} ${chalk.bold(dep.name)} has no compatible version for React; skipping.`
+      );
+      selections.push({
+        packageName: dep.name,
+        action: 'skip',
+        targetVersion: null,
+      });
+      continue;
+    }
 
     const { action } = await inquirer.prompt<{ action: UpgradeAction }>([
       {
         type: 'list',
         name: 'action',
-        message: `${chalk.red(dep.name)} (current: ${dep.installedVersion}, supports: ${dep.supportedReactRange || 'unknown'}):`,
+        message: `${chalk.red(dep.name)} (current: ${getInstalledText(dep)}, supports: ${
+          dep.supportedReactRange ?? 'unknown'
+        }):`,
         choices,
       },
     ]);
@@ -105,7 +195,7 @@ export async function promptUpgradeActions(
     if (action === 'nearest-compatible') {
       targetVersion = dep.nearestCompatibleVersion;
     } else if (action === 'latest') {
-      targetVersion = dep.latestVersion;
+      targetVersion = dep.latestCompatibleVersion;
     }
 
     selections.push({
@@ -118,26 +208,31 @@ export async function promptUpgradeActions(
   return selections;
 }
 
+function getInstalledText(dep: DependencyAnalysis): string {
+  return dep.installedVersion ?? dep.declaredRange;
+}
+
 /**
- * Prompt user to confirm upgrade
+ * Show the planned changes and ask for confirmation.
  */
 export async function confirmUpgrade(
   selections: UpgradeSelection[],
   allDeps: DependencyAnalysis[]
 ): Promise<boolean> {
-  const upgrades = selections.filter(s => s.action !== 'skip');
+  const upgrades = selections.filter(selection => selection.action !== 'skip');
 
   if (upgrades.length === 0) {
     return false;
   }
 
-  // Collect companion upgrades
+  const inquirer = await getInquirer();
   const companionUpgrades = collectCompanionUpgrades(selections, allDeps);
 
   console.log();
   console.log(chalk.bold('The following packages will be upgraded:'));
   console.log();
   console.log(chalk.dim('  Main packages:'));
+
   for (const upgrade of upgrades) {
     console.log(`    ${chalk.cyan(upgrade.packageName)} → ${chalk.green(upgrade.targetVersion)}`);
   }
@@ -145,9 +240,15 @@ export async function confirmUpgrade(
   if (companionUpgrades.length > 0) {
     console.log();
     console.log(chalk.dim('  Companion packages:'));
+
     for (const companion of companionUpgrades) {
+      const requiredBy = companion.requiredBy?.length
+        ? chalk.dim(` (required by ${companion.requiredBy.join(', ')})`)
+        : '';
       console.log(
-        `    ${chalk.magenta(companion.name)} ${chalk.dim(companion.currentVersion + ' →')} ${chalk.yellow(companion.requiredVersion)}`
+        `    ${chalk.magenta(companion.name)} ${chalk.dim(
+          companion.currentVersion + ' →'
+        )} ${chalk.yellow(companion.requiredVersion)}${requiredBy}`
       );
     }
   }

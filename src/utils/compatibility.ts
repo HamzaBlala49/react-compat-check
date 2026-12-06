@@ -4,12 +4,20 @@ import type {
   CompatibilityStatus,
   DependencyAnalysis,
   DependencyType,
+  NpmPackageMetadata,
   NpmVersionMetadata,
+  PackageJson,
+  RegistryOptions,
   RequiredUpgrade,
 } from '../types/index.js';
 
+export interface AnalyzeDependencyOptions {
+  installedPackage?: PackageJson | null;
+  registry?: RegistryOptions;
+}
+
 /**
- * Check if a React version satisfies a peer dependency range
+ * Check if a React version satisfies a peer dependency range.
  */
 export function checkReactCompatibility(
   reactVersion: string,
@@ -20,124 +28,125 @@ export function checkReactCompatibility(
   }
 
   try {
-    // Normalize the range using semver's built-in validation
     const normalizedRange = normalizePeerDepRange(peerDependencyRange);
 
     if (!normalizedRange) {
       return 'unknown';
     }
 
-    // Coerce the react version to ensure it's valid
-    const coercedVersion = semver.coerce(reactVersion);
+    const validVersion = semver.valid(reactVersion);
+    const coercedVersion = validVersion ?? semver.coerce(reactVersion)?.version;
+
     if (!coercedVersion) {
       return 'unknown';
     }
 
-    if (semver.satisfies(coercedVersion.version, normalizedRange)) {
-      return 'compatible';
-    }
-    return 'incompatible';
+    return semver.satisfies(coercedVersion, normalizedRange) ? 'compatible' : 'incompatible';
   } catch {
-    // If semver can't parse the range, treat as unknown
     return 'unknown';
   }
 }
 
 /**
- * Normalize peer dependency ranges that might have unusual formats
+ * Normalize peer dependency ranges that might have unusual formats.
  */
 function normalizePeerDepRange(range: string): string | null {
-  // First, try semver's built-in range validation
   const validRange = semver.validRange(range);
   if (validRange) {
     return validRange;
   }
 
-  // If that fails, try manual normalization
   let normalized = range.trim();
-
-  // Handle "||" with spaces
   normalized = normalized.replace(/\s*\|\|\s*/g, ' || ');
-
-  // Handle versions missing patch: 16.8 -> 16.8.0
   normalized = normalized.replace(/(\d+\.\d+)(?!\.\d)(?!\s*-)/g, '$1.0');
-
-  // Handle versions missing minor and patch: 16 -> 16.0.0
   normalized = normalized.replace(/(?<![.\d])(\d+)(?!\.\d)(?!\s*-)/g, '$1.0.0');
 
-  // Try validating again after normalization
   return semver.validRange(normalized);
 }
 
 /**
- * Get the React peer dependency range from a specific version
+ * Get the React peer dependency range from a specific version.
+ * react-dom is used as a fallback because some React packages only declare it.
  */
-function getReactPeerDep(versionMeta: NpmVersionMetadata): string | undefined {
-  return versionMeta.peerDependencies?.react;
+function getReactPeerDep(versionMeta: NpmVersionMetadata | undefined): string | undefined {
+  return versionMeta?.peerDependencies?.react ?? versionMeta?.peerDependencies?.['react-dom'];
+}
+
+function getVersionMeta(
+  metadata: NpmPackageMetadata,
+  version: string
+): NpmVersionMetadata | undefined {
+  return metadata.versions[version];
+}
+
+function safeMinVersion(range: string): string | null {
+  try {
+    return semver.minVersion(range)?.version ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Find the nearest compatible version (lowest version newer than installed that supports target React)
+ * Find the lowest published version above the installed one that supports
+ * the target React version.
  */
 export async function findNearestCompatibleVersion(
   packageName: string,
-  installedVersion: string,
-  targetReactVersion: string
+  installedVersion: string | null,
+  targetReactVersion: string,
+  metadata?: NpmPackageMetadata,
+  registryOptions: RegistryOptions = {}
 ): Promise<string | null> {
-  const metadata = await fetchPackageMetadata(packageName);
-  const versions = Object.keys(metadata.versions);
+  const packument = metadata ?? (await fetchPackageMetadata(packageName, registryOptions));
+  const installed = installedVersion && semver.valid(installedVersion) ? installedVersion : null;
 
-  // Filter versions that are:
-  // 1. Greater than installed version
-  // 2. Compatible with target React version
-  // 3. Not pre-release
-  const compatibleVersions = versions.filter(version => {
-    // Skip pre-release versions
-    if (semver.prerelease(version)) return false;
+  const compatibleVersions = Object.keys(packument.versions).filter(version => {
+    if (!semver.valid(version) || semver.prerelease(version)) {
+      return false;
+    }
 
-    // Must be greater than installed
-    if (!semver.gt(version, installedVersion)) return false;
+    if (installed && !semver.gt(version, installed)) {
+      return false;
+    }
 
-    const versionMeta = metadata.versions[version];
-    const reactPeerDep = getReactPeerDep(versionMeta);
-
-    // Must have a React peer dependency and be compatible
-    if (!reactPeerDep) return false;
-
-    return checkReactCompatibility(targetReactVersion, reactPeerDep) === 'compatible';
+    return (
+      checkReactCompatibility(targetReactVersion, getReactPeerDep(packument.versions[version])) ===
+      'compatible'
+    );
   });
 
   if (compatibleVersions.length === 0) {
     return null;
   }
 
-  // Sort and return the lowest (nearest) compatible version
-  compatibleVersions.sort((a, b) => semver.compare(a, b));
+  compatibleVersions.sort(semver.compare);
   return compatibleVersions[0];
 }
 
 /**
- * Find the latest compatible version
+ * Find the highest published version above the installed one that supports
+ * the target React version.
  */
 export async function findLatestCompatibleVersion(
   packageName: string,
-  targetReactVersion: string
+  installedVersion: string | null,
+  targetReactVersion: string,
+  metadata?: NpmPackageMetadata,
+  registryOptions: RegistryOptions = {}
 ): Promise<string | null> {
-  const metadata = await fetchPackageMetadata(packageName);
-  const versions = Object.keys(metadata.versions);
+  const packument = metadata ?? (await fetchPackageMetadata(packageName, registryOptions));
+  const installed = installedVersion && semver.valid(installedVersion) ? installedVersion : null;
 
-  // Sort versions descending
-  const sortedVersions = versions
-    .filter(v => !semver.prerelease(v))
-    .sort((a, b) => semver.rcompare(a, b));
+  const sortedVersions = Object.keys(packument.versions)
+    .filter(version => semver.valid(version) && !semver.prerelease(version))
+    .filter(version => !installed || semver.gt(version, installed))
+    .sort(semver.rcompare);
 
   for (const version of sortedVersions) {
-    const versionMeta = metadata.versions[version];
-    const reactPeerDep = getReactPeerDep(versionMeta);
-
     if (
-      reactPeerDep &&
-      checkReactCompatibility(targetReactVersion, reactPeerDep) === 'compatible'
+      checkReactCompatibility(targetReactVersion, getReactPeerDep(packument.versions[version])) ===
+      'compatible'
     ) {
       return version;
     }
@@ -147,28 +156,29 @@ export async function findLatestCompatibleVersion(
 }
 
 /**
- * Analyze required companion upgrades when upgrading to a new version
- * This finds dependencies/peerDependencies that the new version requires
- * which are different from what's currently installed in the project
+ * Find companion upgrades required by a target version of a package.
+ * Only packages that already exist in package.json are reported.
  */
 async function analyzeRequiredUpgrades(
   packageName: string,
   targetVersion: string,
-  projectDependencies: Record<string, string>
+  projectDependencies: Record<string, string>,
+  metadata?: NpmPackageMetadata,
+  registryOptions: RegistryOptions = {}
 ): Promise<RequiredUpgrade[]> {
   const requiredUpgrades: RequiredUpgrade[] = [];
 
   try {
-    const metadata = await fetchPackageMetadata(packageName);
-    const targetVersionMeta = metadata.versions[targetVersion];
+    const packument = metadata ?? (await fetchPackageMetadata(packageName, registryOptions));
+    const targetVersionMeta = packument.versions[targetVersion];
 
     if (!targetVersionMeta) {
       return [];
     }
 
-    // Combine dependencies and peerDependencies from the target version
     const peerDeps = targetVersionMeta.peerDependencies || {};
     const filteredPeerDeps: Record<string, string> = {};
+
     for (const [key, value] of Object.entries(peerDeps)) {
       if (value !== undefined) {
         filteredPeerDeps[key] = value;
@@ -180,168 +190,223 @@ async function analyzeRequiredUpgrades(
       ...filteredPeerDeps,
     };
 
-    // Check each dependency required by the new version
+    const peerDependenciesMeta = targetVersionMeta.peerDependenciesMeta || {};
+
     for (const [depName, requiredRange] of Object.entries(targetDeps)) {
-      // Skip react and react-dom as they're the target we're upgrading for
-      if (depName === 'react' || depName === 'react-dom') {
+      if (depName === 'react' || depName === 'react-dom' || depName === packageName) {
         continue;
       }
 
-      const currentVersion = projectDependencies[depName];
-
-      if (!currentVersion) {
-        // Skip new dependencies - only show existing packages that need upgrading
+      if (peerDeps[depName] !== undefined && peerDependenciesMeta[depName]?.optional) {
         continue;
       }
 
-      // Clean the current version (remove ^ ~ etc)
-      const cleanCurrentVersion = currentVersion.replace(/^[\^~>=<]+/, '');
+      const currentRange = projectDependencies[depName];
+      if (!currentRange) {
+        continue;
+      }
 
-      // Check if current version satisfies the required range
-      try {
-        const normalizedRange = semver.validRange(requiredRange);
-        if (normalizedRange && !semver.satisfies(cleanCurrentVersion, normalizedRange)) {
-          requiredUpgrades.push({
-            name: depName,
-            currentVersion: cleanCurrentVersion,
-            requiredVersion: requiredRange,
-          });
-        }
-      } catch {
-        // If semver can't parse, skip this check
+      const currentMinimum =
+        safeMinVersion(currentRange) ?? semver.coerce(currentRange)?.version ?? null;
+      const normalizedRequiredRange = semver.validRange(requiredRange);
+
+      if (
+        currentMinimum &&
+        normalizedRequiredRange &&
+        !semver.satisfies(currentMinimum, normalizedRequiredRange)
+      ) {
+        requiredUpgrades.push({
+          name: depName,
+          currentVersion: currentMinimum,
+          requiredVersion: requiredRange,
+          requiredBy: [packageName],
+        });
       }
     }
   } catch {
-    // If we can't fetch metadata, return empty array
+    // Companion analysis is best-effort and should not fail the package analysis.
   }
 
   return requiredUpgrades;
 }
 
 /**
- * Analyze a single dependency for React compatibility
+ * Analyze a single dependency for React compatibility.
  */
 export async function analyzeDependency(
   packageName: string,
-  installedVersion: string,
+  declaredRange: string,
   targetReactVersion: string,
   dependencyType: DependencyType,
-  projectDependencies: Record<string, string>
+  projectDependencies: Record<string, string>,
+  options: AnalyzeDependencyOptions = {}
 ): Promise<DependencyAnalysis> {
+  const { installedPackage, registry } = options;
+  const installedVersion = installedPackage?.version ?? safeMinVersion(declaredRange) ?? null;
+  const versionSource = installedPackage?.version ? 'node_modules' : 'package.json';
+
   try {
-    const metadata = await fetchPackageMetadata(packageName);
-    const latestVersion = metadata['dist-tags'].latest;
+    const metadata = await fetchPackageMetadata(packageName, registry);
+    const latestVersion = metadata['dist-tags']?.latest ?? 'unknown';
 
-    // Get the peer dependencies for the installed version
-    // Try to find the exact version or closest match
-    const cleanVersion = installedVersion.replace(/^[\^~>=<]+/, '');
-    const versionMeta =
-      metadata.versions[cleanVersion] || findClosestVersion(metadata.versions, cleanVersion);
+    const installedMeta = installedPackage
+      ? ({
+          name: installedPackage.name ?? packageName,
+          version: installedPackage.version ?? '',
+          peerDependencies: installedPackage.peerDependencies,
+        } as NpmVersionMetadata)
+      : (getVersionMeta(metadata, installedVersion ?? '') ??
+        findClosestVersion(metadata.versions, installedVersion));
 
-    if (!versionMeta) {
-      return {
-        name: packageName,
-        installedVersion: cleanVersion,
-        status: 'unknown',
-        supportedReactRange: null,
-        nearestCompatibleVersion: null,
-        latestVersion,
-        dependencyType,
-        requiredUpgradesForNearest: [],
-        requiredUpgradesForLatest: [],
-      };
-    }
-
-    const reactPeerDep = getReactPeerDep(versionMeta);
+    const reactPeerDep = getReactPeerDep(installedMeta);
     const status = checkReactCompatibility(targetReactVersion, reactPeerDep);
 
+    const latestMeta = getVersionMeta(metadata, latestVersion);
+    const latestVersionStatus = checkReactCompatibility(
+      targetReactVersion,
+      getReactPeerDep(latestMeta)
+    );
+
     let nearestCompatibleVersion: string | null = null;
+    let latestCompatibleVersion: string | null = null;
     let requiredUpgradesForNearest: RequiredUpgrade[] = [];
     let requiredUpgradesForLatest: RequiredUpgrade[] = [];
+    let requiredUpgradesForLatestCompatible: RequiredUpgrade[] = [];
+    const warnings: string[] = [];
+
+    if (!installedMeta) {
+      warnings.push(`Could not determine the installed peer dependency range for ${packageName}.`);
+    }
+
+    if (!latestMeta && latestVersion !== 'unknown') {
+      warnings.push(
+        `Latest published version ${latestVersion} was not found in registry metadata.`
+      );
+    }
 
     if (status === 'incompatible') {
-      // Find nearest compatible version and its required upgrades
       nearestCompatibleVersion = await findNearestCompatibleVersion(
         packageName,
-        cleanVersion,
-        targetReactVersion
+        installedVersion,
+        targetReactVersion,
+        metadata,
+        registry
+      );
+
+      latestCompatibleVersion = await findLatestCompatibleVersion(
+        packageName,
+        installedVersion,
+        targetReactVersion,
+        metadata,
+        registry
       );
 
       if (nearestCompatibleVersion) {
         requiredUpgradesForNearest = await analyzeRequiredUpgrades(
           packageName,
           nearestCompatibleVersion,
-          projectDependencies
+          projectDependencies,
+          metadata,
+          registry
         );
       }
 
-      // Calculate required upgrades for latest version
-      requiredUpgradesForLatest = await analyzeRequiredUpgrades(
-        packageName,
-        latestVersion,
-        projectDependencies
-      );
+      if (latestCompatibleVersion) {
+        requiredUpgradesForLatestCompatible = await analyzeRequiredUpgrades(
+          packageName,
+          latestCompatibleVersion,
+          projectDependencies,
+          metadata,
+          registry
+        );
+      }
+
+      if (latestVersion !== 'unknown') {
+        requiredUpgradesForLatest = await analyzeRequiredUpgrades(
+          packageName,
+          latestVersion,
+          projectDependencies,
+          metadata,
+          registry
+        );
+      }
+    } else if (status === 'compatible' && latestVersionStatus === 'compatible') {
+      latestCompatibleVersion = latestVersion;
     }
 
     return {
       name: packageName,
-      installedVersion: cleanVersion,
+      declaredRange,
+      installedVersion,
+      versionSource,
       status,
       supportedReactRange: reactPeerDep || null,
       nearestCompatibleVersion,
+      latestCompatibleVersion,
       latestVersion,
+      latestVersionStatus,
       dependencyType,
       requiredUpgradesForNearest,
       requiredUpgradesForLatest,
+      requiredUpgradesForLatestCompatible,
+      warnings,
     };
-  } catch {
-    // If we can't fetch the package, return unknown status
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
     return {
       name: packageName,
-      installedVersion: installedVersion.replace(/^[\^~>=<]+/, ''),
+      declaredRange,
+      installedVersion,
+      versionSource,
       status: 'unknown',
       supportedReactRange: null,
       nearestCompatibleVersion: null,
+      latestCompatibleVersion: null,
       latestVersion: 'unknown',
+      latestVersionStatus: 'unknown',
       dependencyType,
       requiredUpgradesForNearest: [],
       requiredUpgradesForLatest: [],
+      requiredUpgradesForLatestCompatible: [],
+      warnings: [message],
     };
   }
 }
 
 /**
- * Find the closest version in the available versions
+ * Find the closest published version that is less than or equal to the target.
+ * Returns undefined instead of silently falling back to an unrelated old version.
  */
 function findClosestVersion(
   versions: Record<string, NpmVersionMetadata>,
-  targetVersion: string
+  targetVersion: string | null
 ): NpmVersionMetadata | undefined {
-  const availableVersions = Object.keys(versions).filter(v => !semver.prerelease(v));
+  if (!targetVersion || !semver.valid(targetVersion)) {
+    return undefined;
+  }
 
-  // Try to find an exact match first
   if (versions[targetVersion]) {
     return versions[targetVersion];
   }
 
-  // Find the closest version that is less than or equal to target
-  const sorted = availableVersions.sort((a, b) => semver.rcompare(a, b));
+  const sorted = Object.keys(versions)
+    .filter(version => semver.valid(version) && !semver.prerelease(version))
+    .sort(semver.rcompare);
+
   for (const version of sorted) {
     if (semver.lte(version, targetVersion)) {
       return versions[version];
     }
   }
 
-  // If no version is less than target, return the oldest available
-  return versions[sorted[sorted.length - 1]];
+  return undefined;
 }
 
 /**
- * Filter out packages that are not React-related
- * Only include packages that explicitly declare React as a peer dependency
+ * Filter out packages that are not React-related.
+ * Only packages that declare React (or react-dom) as a peer dependency are included.
  */
 export function isReactRelatedPackage(analysis: DependencyAnalysis): boolean {
-  // Only include packages that have a React peer dependency declared
-  // Packages without peerDependencies.react are not relevant to React compatibility
   return analysis.supportedReactRange !== null;
 }

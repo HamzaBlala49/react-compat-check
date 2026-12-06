@@ -1,0 +1,224 @@
+import chalk from 'chalk';
+import { analyzeProject } from './utils/analyzer.js';
+import { getDeclaredReactRange, readPackageJson } from './utils/package-parser.js';
+import { resolveReactVersion } from './utils/registry.js';
+import { applyFixMode, applyUpgrades } from './utils/upgrader.js';
+import { outputJson } from './ui/json.js';
+import { renderReport } from './ui/report.js';
+import { createSpinner } from './ui/spinner.js';
+import { displayInfo, displaySuccess, displayWarning } from './ui/messages.js';
+import {
+  ExitCode,
+  type AnalysisResult,
+  type CLIOptions,
+  type RegistryOptions,
+} from './types/index.js';
+
+function validateOptions(options: CLIOptions): void {
+  if (options.json && options.fix) {
+    throw new Error('--fix cannot be combined with --json; JSON output is report-only.');
+  }
+
+  if (
+    !Number.isFinite(options.concurrency) ||
+    options.concurrency < 1 ||
+    options.concurrency > 64
+  ) {
+    throw new Error('--concurrency must be a number between 1 and 64.');
+  }
+}
+
+async function resolveTargetReactVersion(
+  options: CLIOptions,
+  canPrompt: boolean,
+  registryOptions: RegistryOptions
+): Promise<string> {
+  if (options.react) {
+    if (!options.json) {
+      displayInfo(`Resolving React ${options.react}...`);
+    }
+    return resolveReactVersion(options.react, registryOptions);
+  }
+
+  if (options.json) {
+    throw new Error('--react <version> is required when using --json.');
+  }
+
+  if (!canPrompt) {
+    throw new Error('--react <version> is required in non-interactive environments.');
+  }
+
+  const packageJson = await readPackageJson(options.projectPath);
+  const currentReactRange = getDeclaredReactRange(packageJson);
+  const { promptReactVersion } = await import('./utils/prompts.js');
+  return promptReactVersion(currentReactRange, registryOptions);
+}
+
+/**
+ * Execute the CLI and return the process exit code.
+ */
+export async function run(options: CLIOptions): Promise<ExitCode> {
+  validateOptions(options);
+
+  const canPrompt = !options.json && Boolean(process.stdin.isTTY);
+  const registryOptions: RegistryOptions = {
+    cache: options.cache,
+    refresh: options.refresh,
+  };
+
+  const targetReactVersion = await resolveTargetReactVersion(options, canPrompt, registryOptions);
+
+  const spinner = createSpinner(!options.json && Boolean(process.stderr.isTTY));
+  spinner?.start('Analyzing React dependencies...');
+
+  let result: AnalysisResult;
+
+  try {
+    result = await analyzeProject(targetReactVersion, {
+      includeDev: options.includeDev,
+      includeOptional: options.includeOptional,
+      projectPath: options.projectPath,
+      concurrency: options.concurrency,
+      registry: registryOptions,
+      onProgress: progress => {
+        if (spinner) {
+          spinner.text = `Checking ${progress.completed}/${progress.total} · ${progress.packageName}`;
+        }
+      },
+    });
+
+    spinner?.succeed(
+      `Checked ${result.dependencies.length} React package${
+        result.dependencies.length === 1 ? '' : 's'
+      }`
+    );
+  } catch (error) {
+    spinner?.fail('Analysis failed');
+    throw error;
+  }
+
+  if (options.json) {
+    outputJson(result);
+  } else {
+    console.log();
+    console.log(
+      renderReport(result, {
+        compact: options.compact,
+        interactive: canPrompt && !options.fix,
+        showNextSteps: !options.fix || options.fix === 'none',
+      })
+    );
+    console.log();
+  }
+
+  if (!result.hasIncompatible) {
+    if (!options.json) {
+      displaySuccess(`All React packages are compatible with React ${targetReactVersion}.`);
+    }
+    return ExitCode.SUCCESS;
+  }
+
+  const incompatibleDeps = result.dependencies.filter(dep => dep.status === 'incompatible');
+
+  if (options.fix) {
+    if (options.fix === 'none') {
+      return ExitCode.INCOMPATIBLE;
+    }
+
+    const selections = applyFixMode(incompatibleDeps, options.fix);
+    const upgrades = selections.filter(selection => selection.action !== 'skip');
+
+    if (upgrades.length === 0) {
+      displayWarning('No compatible upgrade targets were found.');
+      return ExitCode.INCOMPATIBLE;
+    }
+
+    if (!options.json) {
+      displayInfo(`Applying ${upgrades.length} ${options.fix} upgrade(s)...`);
+      for (const upgrade of upgrades) {
+        console.log(
+          `  ${chalk.cyan(upgrade.packageName)} ${chalk.dim('→')} ${chalk.green(
+            upgrade.targetVersion
+          )}`
+        );
+      }
+    }
+
+    const applyResult = await applyUpgrades(
+      selections,
+      result.dependencies,
+      true,
+      options.projectPath
+    );
+
+    if (!applyResult.success) {
+      return ExitCode.ERROR;
+    }
+
+    const skipped =
+      selections.filter(selection => selection.action === 'skip').length +
+      applyResult.skippedPackages.length;
+
+    if (skipped > 0) {
+      displayWarning(
+        `${skipped} incompatible package${skipped === 1 ? '' : 's'} could not be upgraded.`
+      );
+      return ExitCode.INCOMPATIBLE;
+    }
+
+    return ExitCode.SUCCESS;
+  }
+
+  if (!canPrompt) {
+    return ExitCode.INCOMPATIBLE;
+  }
+
+  const { promptUpgradeActions, promptUpgradeStrategy, confirmUpgrade } =
+    await import('./utils/prompts.js');
+  const strategy = await promptUpgradeStrategy(incompatibleDeps);
+
+  if (strategy === 'skip') {
+    return ExitCode.INCOMPATIBLE;
+  }
+
+  const selections =
+    strategy === 'review'
+      ? await promptUpgradeActions(incompatibleDeps)
+      : applyFixMode(incompatibleDeps, strategy);
+
+  const upgrades = selections.filter(selection => selection.action !== 'skip');
+
+  if (upgrades.length === 0) {
+    return ExitCode.INCOMPATIBLE;
+  }
+
+  const confirmed = await confirmUpgrade(selections, result.dependencies);
+
+  if (!confirmed) {
+    displayInfo('Upgrade cancelled.');
+    return ExitCode.INCOMPATIBLE;
+  }
+
+  const applyResult = await applyUpgrades(
+    selections,
+    result.dependencies,
+    true,
+    options.projectPath
+  );
+
+  if (!applyResult.success) {
+    return ExitCode.ERROR;
+  }
+
+  const skipped =
+    selections.filter(selection => selection.action === 'skip').length +
+    applyResult.skippedPackages.length;
+
+  if (skipped > 0) {
+    displayWarning(`${skipped} incompatible package${skipped === 1 ? '' : 's'} were skipped.`);
+    return ExitCode.INCOMPATIBLE;
+  }
+
+  displaySuccess('Dependencies upgraded successfully!');
+  return ExitCode.SUCCESS;
+}
