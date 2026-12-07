@@ -23,19 +23,22 @@ Then run the commands below from the repository root. Most fixtures have a
 | `examples/deep-app` | `--deep` transitive conflict (`reactstrap` → `react-popper`) — needs `npm install` |
 | `examples/monorepo` | npm workspaces, aggregate report, `--workspace`, root overrides |
 | `examples/bun-app` | Bun text `bun.lock` fallback without `node_modules` |
+| `examples/engine-app` | Node engine warning and `--no-engine-check` |
 | `examples/overrides/npm-app` | npm `overrides`, nested React override, blocking warning |
 | `examples/overrides/yarn-app` | Yarn `resolutions`, `**/react` wildcard |
 | `examples/overrides/pnpm-app` | pnpm `overrides` in `pnpm-workspace.yaml`, `parent>child:peer` and wildcard selectors |
+| `examples/overrides/strict-app` | Override-only warning: non-strict succeeds, `--strict` fails |
 | `examples/alias-app` | `npm:` alias skipped by `--fix` — run `node examples/alias-app/setup.js` first |
 
-## Run all read-only checks
+## Run all checks
 
 ```bash
 bash examples/manual-test.sh
 ```
 
-The script prints each command and its output. It does not perform a successful
-`--fix` install. See the destructive section below for that.
+The script prints each command and its output. It also runs one successful
+`--fix=nearest` install in an isolated temporary copy, so the committed fixtures
+are never modified.
 
 ## Flags
 
@@ -93,7 +96,8 @@ node dist/index.js --react 19.2.0 --path examples/basic-app --fix=nearest --dry-
 ```
 
 Expected: shows `react-select → 5.9.0`, `react-final-form → 7.0.0`, and
-`final-form` companion output. No files change.
+`final-form` companion output. No files change. A complete dry run exits `0`;
+a dry run with skipped packages or remaining graph conflicts exits `1`.
 
 ### `--fix=latest --dry-run`
 
@@ -155,11 +159,13 @@ Expected: the manual review section appears, but the copy-ready AI prompt does n
 ### `--strict`
 
 ```bash
-node dist/index.js --react 19.2.0 --path examples/overrides/npm-app --strict
+node dist/index.js --react 19.2.0 --path examples/overrides/strict-app
+node dist/index.js --react 19.2.0 --path examples/overrides/strict-app --strict
 ```
 
-Expected: exit code `1` because an override warning remains, even before considering
-incompatibilities.
+Expected: the first command exits `0` with an information message about remaining
+override warnings. The `--strict` command exits `1` and prints the strict-mode
+warning.
 
 ### `--include-prerelease`
 
@@ -173,11 +179,12 @@ Expected: the RC target is accepted. Compare with the same command without
 ### `--no-engine-check`
 
 ```bash
-node dist/index.js --react 19.2.0 --path examples/basic-app --no-engine-check
+node dist/index.js --react 19.2.3 --path examples/engine-app
+node dist/index.js --react 19.2.3 --path examples/engine-app --no-engine-check
 ```
 
-Expected: suggested target engine checks are skipped. Compare with the default run
-when a suggested target declares `engines.node`.
+Expected: the first run warns that the suggested `react-native` target requires a
+newer Node version. The second run omits the `requires Node ...` warning.
 
 ### `--deep` / `--deep-depth`
 
@@ -282,8 +289,8 @@ node dist/index.js --react 19.2.0 --path examples/overrides/pnpm-app
 
 Expected: a `Package manager overrides` section with the correct manager and source.
 `react-select` warnings explain that `--fix` may not change the installed version.
-Yarn shows the `**/react` wildcard; pnpm shows `react-dom>react:peer` and
-`@example/*:peer`.
+Yarn shows the `**/react` wildcard; pnpm shows `selector: react-dom>react:peer`
+and `@example/*`.
 
 ### Aliases are skipped by `--fix`
 

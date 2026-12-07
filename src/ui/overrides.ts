@@ -57,8 +57,8 @@ export function renderOverrideSection(
         )}`
       );
 
-      if (override.parent) {
-        lines.push(`    ${chalk.dim(`via ${override.parent}`)}`);
+      if (override.selector !== override.packageName) {
+        lines.push(`    ${chalk.dim(`selector: ${override.selector}`)}`);
       }
     }
 

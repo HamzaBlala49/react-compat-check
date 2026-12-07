@@ -31,7 +31,7 @@ run_cli "Version" --version
 run_cli "Basic report" --react 19.2.0 --path examples/basic-app
 run_cli "Include dev + optional, compact" --react 19.2.0 --path examples/basic-app --include-dev --include-optional --compact
 run_cli "JSON report" --react 19.2.0 --path examples/basic-app --json
-run_cli "Strict override warning" --react 19.2.0 --path examples/overrides/npm-app --strict
+run_cli "Strict override warning" --react 19.2.0 --path examples/overrides/strict-app --strict
 run_cli "Fix none" --react 19.2.0 --path examples/basic-app --fix=none
 run_cli "Fix nearest dry-run" --react 19.2.0 --path examples/basic-app --fix=nearest --dry-run
 run_cli "Fix latest dry-run" --react 19.2.0 --path examples/basic-app --fix=latest --dry-run
@@ -44,7 +44,8 @@ run_cli "No cache" --react 19.2.0 --path examples/basic-app --no-cache
 run_cli "Refresh cache" --react 19.2.0 --path examples/basic-app --refresh
 run_cli "No AI prompt" --react 19.2.0 --path examples/basic-app --include-dev --no-ai-prompt
 run_cli "Prerelease target" --react 19.0.0-rc.1 --include-prerelease --path examples/basic-app
-run_cli "No engine check" --react 19.2.0 --path examples/basic-app --no-engine-check
+run_cli "Engine warning" --react 19.2.3 --path examples/engine-app
+run_cli "No engine check" --react 19.2.3 --path examples/engine-app --no-engine-check
 
 run_cli "npm overrides" --react 19.2.0 --path examples/overrides/npm-app
 run_cli "Yarn resolutions" --react 19.2.0 --path examples/overrides/yarn-app
