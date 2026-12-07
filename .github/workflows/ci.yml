@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   lint:
-    name: Lint and format
+    name: Lint
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -56,7 +56,7 @@ jobs:
         run: npm run typecheck
 
   test:
-    name: Unit tests and coverage
+    name: Test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -85,7 +85,7 @@ jobs:
           if-no-files-found: ignore
 
   build:
-    name: Build and package
+    name: Build
     runs-on: ubuntu-latest
     needs: [lint, typecheck, test]
     steps:
@@ -147,7 +147,7 @@ jobs:
         run: node dist/index.js --version
 
   test-cli:
-    name: CLI on Node ${{ matrix.node-version }}
+    name: Test CLI (${{ matrix.node-version }})
     runs-on: ubuntu-latest
     needs: [build]
     strategy:
