@@ -1,5 +1,9 @@
 # react-compat-check
 
+[![CI](https://github.com/HamzaBlala49/react-compat-check/actions/workflows/ci.yml/badge.svg)](https://github.com/HamzaBlala49/react-compat-check/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/react-compat-check.svg)](https://www.npmjs.com/package/react-compat-check)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 A CLI tool to analyze React project dependencies and determine compatibility with a target React version.
 
 React upgrades usually fail at the dependency layer before code migration starts. It checks the React peer dependency range of every React-related package, shows which packages need attention, suggests upgrade targets, and can apply the upgrades for you.
@@ -846,6 +850,28 @@ Out of scope:
 - AST parsing, codemods, and code analysis.
 - Full framework migration such as Next.js App Router, Remix data APIs, or Gatsby APIs.
 - Runtime behavior and native React Native analysis.
+
+## Contributing
+
+Contributions are welcome under the MIT license.
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, scripts, testing, and PR expectations.
+- Follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- Report vulnerabilities privately through [SECURITY.md](SECURITY.md), not a public issue.
+- Use the issue forms for bugs and feature requests, and the pull request template for changes.
+
+Before opening a PR:
+
+```bash
+npm run format
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npm run pack:check
+```
+
+CI runs on Linux, macOS, and Windows with Node 18, 20, and 22, reviews dependency changes, and publishes releases with npm provenance.
 
 ## Landing page
 

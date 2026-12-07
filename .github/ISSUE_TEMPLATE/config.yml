@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security report
+    url: https://github.com/HamzaBlala49/react-compat-check/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue.
+  - name: Usage and CLI reference
+    url: https://github.com/HamzaBlala49/react-compat-check#usage
+    about: Read the flags, examples, exit codes, and limitations before opening an issue.

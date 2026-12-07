@@ -1,0 +1,40 @@
+name: Feature request
+description: Suggest a new capability or improvement.
+title: '[Feature]: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Please explain the problem first, then the proposed solution.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the upgrade or workflow pain point.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: What should the CLI, report, JSON, or docs do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Examples, package-manager behavior, links, or mock output.
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: This is about dependency analysis or upgrades.
+        - label: This is about monorepos/workspaces.
+        - label: This is about CI, JSON, or automation.
+        - label: This is about documentation or the landing page.
