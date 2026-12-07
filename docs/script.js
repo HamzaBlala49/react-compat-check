@@ -105,14 +105,30 @@
     });
   });
 
-  /* Tabs */
+  /* Tabs and the screenshot demo reel */
   document.querySelectorAll('[data-tabs]').forEach(group => {
     const tabs = Array.from(group.querySelectorAll('[role="tab"]'));
     const panels = Array.from(group.querySelectorAll('[role="tabpanel"]'));
+    const demoButton = group.querySelector('[data-demo-toggle]');
+    const demoLabel = demoButton?.querySelector('[data-demo-label]');
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (!tabs.length) return;
 
-    const activate = index => {
+    let currentIndex = 0;
+    let demoTimer = null;
+    let userPaused = false;
+
+    const setDemoButton = playing => {
+      if (!demoButton) return;
+      demoButton.classList.toggle('is-playing', playing);
+      demoButton.setAttribute('aria-pressed', String(playing));
+      if (demoLabel) demoLabel.textContent = playing ? 'Pause demo' : 'Play demo';
+    };
+
+    const activate = (index, focusTab = true) => {
+      currentIndex = index;
+
       tabs.forEach((tab, tabIndex) => {
         const selected = tabIndex === index;
         tab.setAttribute('aria-selected', String(selected));
@@ -123,11 +139,33 @@
         panel.hidden = panelIndex !== index;
       });
 
-      tabs[index].focus({ preventScroll: true });
+      if (focusTab) {
+        tabs[index].focus({ preventScroll: true });
+      }
+    };
+
+    const stopDemo = () => {
+      if (demoTimer !== null) {
+        window.clearInterval(demoTimer);
+        demoTimer = null;
+      }
+      setDemoButton(false);
+    };
+
+    const startDemo = () => {
+      if (demoTimer !== null || tabs.length < 2) return;
+      demoTimer = window.setInterval(() => {
+        activate((currentIndex + 1) % tabs.length, false);
+      }, 5200);
+      setDemoButton(true);
     };
 
     tabs.forEach((tab, index) => {
-      tab.addEventListener('click', () => activate(index));
+      tab.addEventListener('click', () => {
+        userPaused = true;
+        stopDemo();
+        activate(index);
+      });
 
       tab.addEventListener('keydown', event => {
         let nextIndex = null;
@@ -139,10 +177,32 @@
 
         if (nextIndex !== null) {
           event.preventDefault();
+          userPaused = true;
+          stopDemo();
           activate(nextIndex);
         }
       });
     });
+
+    if (demoButton) {
+      demoButton.addEventListener('click', () => {
+        if (demoTimer !== null) {
+          userPaused = true;
+          stopDemo();
+        } else {
+          userPaused = false;
+          startDemo();
+        }
+      });
+
+      if (reduceMotion) {
+        demoButton.hidden = true;
+      } else if (group.hasAttribute('data-demo')) {
+        window.setTimeout(() => {
+          if (!userPaused) startDemo();
+        }, 1400);
+      }
+    }
   });
 
   /* Footer year */

@@ -52,8 +52,8 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css" />
-    <script src="script.js" defer></script>
+    <link rel="stylesheet" href="styles.css?v=3" />
+    <script src="script.js?v=4" defer></script>
 
     <script type="application/ld+json">
       {
@@ -486,7 +486,7 @@
           </p>
         </div>
 
-        <div class="shot-viewer reveal" data-tabs>
+        <div class="shot-viewer reveal" data-tabs data-demo>
           <div class="shot-toolbar">
             <div class="shot-tabs" role="tablist" aria-label="Screenshot gallery">
               <button
@@ -509,7 +509,7 @@
                 aria-controls="shot-panel-upgrade"
                 tabindex="-1"
               >
-                Companion upgrades
+                Workspaces + overrides
               </button>
               <button
                 class="shot-tab"
@@ -523,7 +523,18 @@
                 Manual review + AI
               </button>
             </div>
-            <span class="shot-hint">Click a screenshot to open it full size</span>
+            <div class="shot-actions">
+              <button
+                class="shot-play"
+                type="button"
+                data-demo-toggle
+                aria-pressed="false"
+              >
+                <span class="shot-play-dot" aria-hidden="true"></span>
+                <span data-demo-label>Play demo</span>
+              </button>
+              <span class="shot-hint">Click a screenshot to open it full size</span>
+            </div>
           </div>
 
           <div
@@ -534,20 +545,20 @@
           >
             <a
               class="shot-frame"
-              href="assets/screenshot-report.png?v=2"
+              href="assets/screenshot-report.png?v=3"
               target="_blank"
               rel="noreferrer"
               title="Open full compatibility report screenshot"
             >
               <picture>
-                <source srcset="assets/screenshot-report.webp?v=2" type="image/webp" />
+                <source srcset="assets/screenshot-report.webp?v=3" type="image/webp" />
                 <img
-                  src="assets/screenshot-report.png?v=2"
-                  width="1340"
-                  height="840"
+                  src="assets/screenshot-report.png?v=3"
+                  width="2360"
+                  height="1325"
                   loading="eager"
                   decoding="async"
-                  alt="react-compat-check compatibility report with compatible and incompatible packages"
+                  alt="react-compat-check compatibility report with compatible and incompatible packages, companion upgrades, and Vite detection"
                 />
               </picture>
               <span class="shot-zoom">
@@ -562,7 +573,7 @@
               </div>
               <a
                 class="shot-open"
-                href="assets/screenshot-report.png?v=2"
+                href="assets/screenshot-report.png?v=3"
                 target="_blank"
                 rel="noreferrer"
               >
@@ -581,20 +592,20 @@
           >
             <a
               class="shot-frame"
-              href="assets/screenshot-upgrade.png?v=2"
+              href="assets/screenshot-workspace.png?v=3"
               target="_blank"
               rel="noreferrer"
-              title="Open companion upgrades screenshot"
+              title="Open workspace compatibility report screenshot"
             >
               <picture>
-                <source srcset="assets/screenshot-upgrade.webp?v=2" type="image/webp" />
+                <source srcset="assets/screenshot-workspace.webp?v=3" type="image/webp" />
                 <img
-                  src="assets/screenshot-upgrade.png?v=2"
-                  width="825"
-                  height="620"
+                  src="assets/screenshot-workspace.png?v=3"
+                  width="2360"
+                  height="1239"
                   loading="eager"
                   decoding="async"
-                  alt="react-compat-check companion upgrades and installation output"
+                  alt="react-compat-check workspace compatibility report with root package manager override warnings"
                 />
               </picture>
               <span class="shot-zoom">
@@ -604,12 +615,12 @@
             </a>
             <div class="shot-meta">
               <div>
-                <strong>Companion upgrades</strong>
-                <span>See exactly which packages move together before install.</span>
+                <strong>Workspaces + overrides</strong>
+                <span>Aggregate reports and root override warnings across a monorepo.</span>
               </div>
               <a
                 class="shot-open"
-                href="assets/screenshot-upgrade.png?v=2"
+                href="assets/screenshot-workspace.png?v=3"
                 target="_blank"
                 rel="noreferrer"
               >
@@ -628,20 +639,20 @@
           >
             <a
               class="shot-frame"
-              href="assets/screenshot-ai-prompt.png?v=2"
+              href="assets/screenshot-ai-prompt.png?v=3"
               target="_blank"
               rel="noreferrer"
               title="Open manual review and AI prompt screenshot"
             >
               <picture>
-                <source srcset="assets/screenshot-ai-prompt.webp?v=2" type="image/webp" />
+                <source srcset="assets/screenshot-ai-prompt.webp?v=3" type="image/webp" />
                 <img
-                  src="assets/screenshot-ai-prompt.png?v=2"
-                  width="1120"
-                  height="1080"
+                  src="assets/screenshot-ai-prompt.png?v=3"
+                  width="2360"
+                  height="1800"
                   loading="eager"
                   decoding="async"
-                  alt="react-compat-check manual review section with an AI review prompt"
+                  alt="react-compat-check manual review section with an AI review prompt and @types warnings"
                 />
               </picture>
               <span class="shot-zoom">
@@ -656,7 +667,7 @@
               </div>
               <a
                 class="shot-open"
-                href="assets/screenshot-ai-prompt.png?v=2"
+                href="assets/screenshot-ai-prompt.png?v=3"
                 target="_blank"
                 rel="noreferrer"
               >
@@ -867,7 +878,7 @@
           </div>
           <div class="option">
             <code>--strict</code>
-            <span>Fail CI on warnings, unknown checks, or manual reviews.</span>
+            <span>Fail CI on warnings, overrides, unknown checks, or manual reviews.</span>
           </div>
           <div class="option">
             <code>--include-dev</code>
@@ -900,6 +911,26 @@
           <div class="option">
             <code>--path &lt;dir&gt;</code>
             <span>Analyze another project directory.</span>
+          </div>
+          <div class="option">
+            <code>--compact</code>
+            <span>Print one line per package instead of a table.</span>
+          </div>
+          <div class="option">
+            <code>--no-ai-prompt</code>
+            <span>Hide the copy-ready AI review prompt.</span>
+          </div>
+          <div class="option">
+            <code>--concurrency &lt;n&gt;</code>
+            <span>Limit concurrent npm registry requests.</span>
+          </div>
+          <div class="option">
+            <code>--no-cache</code>
+            <span>Disable the registry disk cache.</span>
+          </div>
+          <div class="option">
+            <code>--refresh</code>
+            <span>Ignore cached registry metadata and fetch fresh data.</span>
           </div>
         </div>
       </section>
