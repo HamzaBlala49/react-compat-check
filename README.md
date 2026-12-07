@@ -1,4 +1,57 @@
-# react-compat-check
+<p align="center">
+  <a href="https://hamzablala49.github.io/react-compat-check/">
+    <img
+      src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/icon-512.png"
+      width="112"
+      alt="react-compat-check logo"
+    />
+  </a>
+</p>
+
+<h1 align="center">react-compat-check</h1>
+
+<p align="center">
+  Pre-flight React dependency compatibility checks for single projects and monorepos.
+</p>
+
+<p align="center">
+  <a href="https://github.com/HamzaBlala49/react-compat-check/actions/workflows/ci.yml">
+    <img src="https://github.com/HamzaBlala49/react-compat-check/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
+  <a href="https://www.npmjs.com/package/react-compat-check">
+    <img src="https://img.shields.io/npm/v/react-compat-check.svg" alt="npm version" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT license" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-report.png">
+    <img
+      src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-report.png"
+      width="49%"
+      alt="Compatibility report with compatible and incompatible React packages"
+    />
+  </a>
+  <a href="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-workspace.png">
+    <img
+      src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-workspace.png"
+      width="49%"
+      alt="Workspace compatibility report with root package manager overrides"
+    />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-ai-prompt.png">
+    <img
+      src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-ai-prompt.png"
+      width="100%"
+      alt="Manual review section with a copy-ready AI prompt"
+    />
+  </a>
+</p>
 
 A CLI tool to analyze React project dependencies and determine compatibility with a target React version.
 
@@ -7,11 +60,6 @@ React upgrades usually fail at the dependency layer before code migration starts
 It is a pre-flight check for dependencies, not a full migration tool. Use it before framework upgrade guides, codemods, and tests.
 
 [Landing page](https://hamzablala49.github.io/react-compat-check/) · [GitHub](https://github.com/HamzaBlala49/react-compat-check) · [npm](https://www.npmjs.com/package/react-compat-check)
-
-<p>
-  <img src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/assets/images/Screenshot_1.png" width="49%" />
-  <img src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/assets/images/Screenshot_2.png" width="49%" />
-</p>
 
 ## Highlights
 
@@ -392,10 +440,6 @@ The prompt asks the AI assistant to check the official documentation, changelog,
 
 Use `--no-ai-prompt` if you only want the warning and documentation links without the prompt. JSON output always includes `manualReview` and `aiReviewPrompt` for automation.
 
-<p>
-  <img src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/assets/images/Screenshot_3.png" width="100%" />
-</p>
-
 ### Companion dependencies
 
 Some packages require a newer version of a companion package when upgraded:
@@ -774,33 +818,100 @@ The tool detects the package manager from:
 | `package-lock.json`   | npm             |
 | `npm-shrinkwrap.json` | npm             |
 
-## Limitations
+## Limitations and scope
 
-- By default, only analyzes **direct dependencies** listed in `package.json`. `--deep` adds installed transitive packages, but still does not fetch the full remote dependency graph.
-- Deep scanning requires an installed `node_modules`; it only reports conflicts and does not auto-fix transitive packages.
-- Only analyzes packages that declare `react` or `react-dom` as a peer dependency, plus `@types/react` / `@types/react-dom` when `--include-dev` is enabled.
-- Resolves installed versions from `node_modules` first, then `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or Bun's text `bun.lock`. Binary `bun.lockb` files are not read.
-- Uses the public npm registry (`registry.npmjs.org`) only. Private registries, authentication, proxies, and offline mode are not supported; private packages usually appear as warnings.
-- npm aliases (`npm:`), git URLs, tarballs, `catalog:`, and `workspace:`/`file:`/`link:` ranges are not reliably analyzed unless installed metadata is available. These non-registry ranges are skipped during automatic upgrades, so `--fix` never rewrites them.
-- Does not perform code analysis, AST parsing, or codemods.
-- Does not detect framework-specific breaking changes such as Next.js App Router / RSC changes, Remix data APIs, or Gatsby APIs. Follow the framework upgrade guide separately.
+### Current support at a glance
+
+| Area | Support |
+| --- | --- |
+| Direct React peer dependencies | Yes |
+| `devDependencies` / `optionalDependencies` | With `--include-dev` / `--include-optional` |
+| Installed transitive graph | `--deep` with `node_modules` present |
+| Lockfiles | npm, pnpm, Yarn, and Bun's text `bun.lock` |
+| Monorepos | npm/pnpm workspaces, aggregate and per-workspace reports |
+| Overrides / resolutions | Read-only reporting and blocking warnings |
+| Private registries and aliases | Not supported or partial |
+| AST / codemods / framework migration | Not covered |
+
+### Analysis scope
+
+- By default, only **direct dependencies** in `package.json` are analyzed. `--deep` adds installed transitive packages, but does not fetch the full remote dependency graph.
+- Deep scanning requires an installed `node_modules`. It reports transitive conflicts but does not auto-fix them.
+- Only packages that declare `react` or `react-dom` as a peer dependency are analyzed, plus `@types/react` and `@types/react-dom` when `--include-dev` is enabled.
+- `@types/react` and `@types/react-dom` are checked by major version only. TypeScript compiler compatibility and other type packages are not checked.
+- `engines.node` is checked only for suggested target versions and is reported as a warning. It is not enforced.
+- React itself is not upgraded; the target React version is used only for compatibility checking.
 - React Native projects can be scanned at the dependency level, but native code, runtime APIs, and native build behavior are not analyzed.
-- Checks `engines.node` only for suggested target versions and reports a warning. It does not enforce the engine requirement, and it does not analyze the rest of the application runtime.
-- Checks `@types/react` and `@types/react-dom` by major version only. It does not check TypeScript compiler compatibility or other type packages.
-- Does not upgrade React itself; the target React version is only used for compatibility checking.
-- Companion analysis uses the ranges declared in `package.json`, not necessarily the exact installed companion version. It reports existing companion upgrades and new peer dependencies for the default nearest target.
-- Peer conflict detection evaluates the nearest upgrade targets only; it is not a full npm peer resolver. Use `npm ls` for the final installed graph.
-- Reads npm `overrides`, Yarn `resolutions`, and pnpm overrides for reporting and warnings, but does not modify them and does not simulate their full effect on the installed graph. Update the override manually when the report says it blocks a suggested fix.
-- `--fix=nearest` picks the lowest version that supports the target React version; `--fix=latest` may cross major versions. Prefer `nearest` for frameworks and review the diff.
-- `--fix` backs up `package.json` and restores it if install fails. Keep the project under version control anyway.
-- `--dry-run` requires `--fix=nearest` or `--fix=latest` and never writes or installs.
-- `--workspaces` is report/aggregate-fix mode only and does not run the interactive per-package flow; use `--workspace <name>` for that.
-- Workspace detection supports `workspaces` in `package.json`, `pnpm-workspace.yaml`, simple `*`/`**` patterns, and `!` exclusions. Complex glob syntax, workspace aliases, and cross-workspace dependency alignment are not handled.
-- Multi-workspace fixes update each workspace `package.json` and run one install at the monorepo root. All changed files are restored if that install fails.
-- Without `--strict`, unknown checks and warnings can still exit `0` if no **known** incompatibility was found. Use `--strict` for a hard CI gate.
-- Does not perform security, license, or vulnerability audits.
 - Compatibility is based on published peer dependency ranges. A package may work with a newer React version without declaring it yet.
-- When support cannot be confirmed from npm metadata, the tool reports **Manual review needed** and generates an AI review prompt instead of guessing. This is a deliberate safety choice, not a guarantee that the package is incompatible.
+- When npm metadata cannot confirm support, the report says **Manual review needed** and generates an AI review prompt instead of guessing. This is a safety choice, not proof that the package is incompatible.
+
+### Lockfiles and registries
+
+- Versions are resolved from `node_modules` first, then from `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or Bun's text `bun.lock`.
+- Binary `bun.lockb` files are not read.
+- Only the public npm registry (`registry.npmjs.org`) is used. Private registries, authentication, proxies, and offline mode are not supported; private packages usually appear as warnings.
+- npm aliases (`npm:`), git URLs, tarballs, `catalog:`, and `workspace:`/`file:`/`link:` ranges are not reliably analyzed unless installed metadata is available. These non-registry ranges are skipped during automatic upgrades, so `--fix` never rewrites them.
+
+### Monorepos
+
+- Workspace detection supports `workspaces` in `package.json`, `pnpm-workspace.yaml`, simple `*`/`**` patterns, and `!` exclusions. Complex glob syntax and workspace aliases are not handled.
+- `--workspaces` is report/aggregate-fix mode only and does not run the interactive per-package flow. Use `--workspace <name>` for interactive upgrades.
+- Multi-workspace fixes update each affected workspace `package.json`, run one install from the monorepo root, and restore every changed file if install fails.
+- Shared dependency ranges are not aligned across workspaces; each workspace is fixed independently against the target React version.
+
+### Overrides, peers, and fixes
+
+- npm `overrides`, Yarn `resolutions`, and pnpm overrides are read for reporting and warnings. They are not modified automatically, and their full effect on the installed graph is not simulated.
+- If an override blocks a suggested target, update or remove the override manually before running `--fix`.
+- Companion analysis uses declared ranges in `package.json`, not necessarily the exact installed companion version.
+- Peer conflict detection evaluates the nearest upgrade targets only; it is not a full npm peer resolver. Use `npm ls` for the final installed graph.
+- `--fix=nearest` picks the lowest version that supports the target React version. `--fix=latest` may cross major versions; prefer `nearest` for frameworks and review the diff.
+- `--fix` backs up `package.json` and restores it if install fails. Keep the project under version control anyway.
+- `--dry-run` requires `--fix=nearest` or `--fix=latest` and never writes `package.json` or runs install.
+
+### Safety and CI
+
+- Without `--strict`, unknown checks and warnings can still exit `0` if no **known** incompatibility was found. Use `--strict` for a hard CI gate.
+- `--strict` treats unknown checks, analysis warnings, override warnings, and manual-review items as failures.
+- The tool does not perform security, license, or vulnerability audits.
+
+### Deferred and out of scope
+
+Deferred candidates:
+
+- Private registries, authentication, proxies, and offline mode.
+- Full npm alias and git/tarball analysis.
+- Binary `bun.lockb` reading.
+- A full npm peer resolver and full override application.
+- Security and license auditing.
+
+Out of scope:
+
+- AST parsing, codemods, and code analysis.
+- Full framework migration such as Next.js App Router, Remix data APIs, or Gatsby APIs.
+- Runtime behavior and native React Native analysis.
+
+## Contributing
+
+Contributions are welcome under the MIT license.
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, scripts, testing, and PR expectations.
+- Follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- Report vulnerabilities privately through [SECURITY.md](SECURITY.md), not a public issue.
+- Use the issue forms for bugs and feature requests, and the pull request template for changes.
+
+Before opening a PR:
+
+```bash
+npm run format
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npm run pack:check
+```
+
+CI runs on Linux and Windows for pull requests, tests macOS on `main`, covers Node 18, 20, and 22, and publishes releases with npm provenance.
 
 ## Landing page
 

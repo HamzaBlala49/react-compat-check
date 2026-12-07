@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { renderReport } from './report.js';
+import { symbols } from './theme.js';
 import type { AnalysisResult, DependencyAnalysis } from '../types/index.js';
 
 function makeDependency(
@@ -168,7 +169,7 @@ describe('renderReport', () => {
     expect(output).toContain('lockfile package-lock.json');
     expect(output).toContain('Transitive React conflicts');
     expect(output).toContain('nested-widget');
-    expect(output).toContain('react-select → dialog');
+    expect(output).toContain(`react-select ${symbols.arrow} dialog`);
     expect(output).toContain('Peer dependency conflicts');
     expect(output).toContain('react-intl');
   });

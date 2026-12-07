@@ -22,16 +22,27 @@
     "format:check": "prettier --check \"src/**/*.ts\"",
     "typecheck": "tsc --noEmit",
     "pack:check": "npm pack --dry-run",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run pack:check",
+    "verify:cli": "node examples/verify-cli.mjs",
     "prepare": "husky",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
     "react",
+    "react-19",
     "compatibility",
     "upgrade",
     "cli",
     "dependency",
-    "checker"
+    "dependency-check",
+    "checker",
+    "monorepo",
+    "workspaces",
+    "npm",
+    "pnpm",
+    "yarn",
+    "bun",
+    "ci"
   ],
   "author": "HamzaBlala49",
   "license": "MIT",
@@ -71,6 +82,10 @@
       "eslint --fix",
       "prettier --write"
     ]
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "engines": {
     "node": ">=18.0.0"
