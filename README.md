@@ -21,6 +21,9 @@
   <a href="https://www.npmjs.com/package/react-compat-check">
     <img src="https://img.shields.io/npm/v/react-compat-check.svg" alt="npm version" />
   </a>
+  <a href="https://www.npmjs.com/package/react-compat-check?activeTab=versions">
+    <img src="https://img.shields.io/npm/v/react-compat-check/beta.svg" alt="npm beta" />
+  </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT license" />
   </a>
@@ -59,7 +62,9 @@ React upgrades usually fail at the dependency layer before code migration starts
 
 It is a pre-flight check for dependencies, not a full migration tool. Use it before framework upgrade guides, codemods, and tests.
 
-[Landing page](https://hamzablala49.github.io/react-compat-check/) · [GitHub](https://github.com/HamzaBlala49/react-compat-check) · [npm](https://www.npmjs.com/package/react-compat-check)
+[Landing page](https://hamzablala49.github.io/react-compat-check/) · [Changelog](CHANGELOG.md) · [GitHub](https://github.com/HamzaBlala49/react-compat-check) · [npm](https://www.npmjs.com/package/react-compat-check)
+
+> **Beta:** the next release is `1.5.0-beta.0`. Try it with `npx react-compat-check@beta`. The stable `latest` release remains `1.0.2` until the beta is validated.
 
 ## Highlights
 
@@ -87,8 +92,11 @@ It is a pre-flight check for dependencies, not a full migration tool. Use it bef
 ## Installation
 
 ```bash
-# Run directly with npx (no installation required)
+# Run the stable release directly with npx
 npx react-compat-check
+
+# Try the beta release
+npx react-compat-check@beta
 
 # Or install globally
 npm install -g react-compat-check
