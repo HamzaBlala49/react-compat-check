@@ -6,7 +6,7 @@
   "main": "dist/lib.js",
   "types": "dist/lib.d.ts",
   "bin": {
-    "react-compat-check": "./dist/index.js"
+    "react-compat-check": "dist/index.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

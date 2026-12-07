@@ -117,7 +117,7 @@ Use the pull request template for the full checklist.
 - Pull requests run on Linux and Windows, with CLI tests on Node 18, 20, and 22.
 - macOS tests run on pushes to `main` through the separate macOS workflow.
 - Dependency review can be added after Dependency graph is enabled in repository settings.
-- Release publishing verifies that the GitHub tag matches `package.json` and uses npm provenance.
+- Release publishing verifies that the GitHub tag matches `package.json` and uses npm Trusted Publishing (OIDC), not a long-lived `NPM_TOKEN`.
 
 ## Reporting bugs
 
@@ -133,13 +133,37 @@ For security issues, do **not** open a public issue. Follow [SECURITY.md](SECURI
 
 ## Release process (maintainers)
 
-1. Update the version in `package.json` and docs.
-2. Run `npm run pack:check`.
+### One-time npm setup
+
+Configure the package on npmjs.com:
+
+```text
+Packages → react-compat-check → Settings → Trusted Publisher
+```
+
+Choose **GitHub Actions** and enter:
+
+| Field | Value |
+| --- | --- |
+| Organization or user | `HamzaBlala49` |
+| Repository | `react-compat-check` |
+| Workflow filename | `publish.yml` |
+| Environment name | leave empty |
+| Allowed actions | enable `npm publish` |
+
+The first successful publish must happen within 2 days of creating the trusted publisher. Do not create an `NPM_TOKEN` secret; the workflow authenticates with a short-lived OIDC token.
+
+### Publishing
+
+1. Update the version in `package.json`, `package-lock.json`, and docs.
+2. Run `npm run check`.
 3. Merge to `main`.
 4. Create a GitHub Release with a matching tag, for example `v1.5.0`.
-5. The publish workflow verifies that the tag matches `package.json` and publishes with provenance.
+5. The publish workflow verifies that the tag matches `package.json`, requests an OIDC token, and publishes with provenance.
 
 Prerelease tags are published with their prerelease identifier as the npm dist-tag. For example, `v1.5.0-beta.0` publishes under `beta`, not `latest`.
+
+The publish workflow runs on Node 24 because Trusted Publishing requires npm CLI 11.5.1 or newer.
 
 ## License
 
