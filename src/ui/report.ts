@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import { mergeRequiredUpgrades } from '../utils/companions.js';
 import { buildAiReviewPrompt, getManualReviewItems } from '../utils/review.js';
+import { renderOverrideSection } from './overrides.js';
 import { symbols } from './theme.js';
 import type {
   AnalysisResult,
@@ -17,6 +18,7 @@ export interface ReportOptions {
   interactive?: boolean;
   showNextSteps?: boolean;
   aiPrompt?: boolean;
+  workspaceLabel?: string;
 }
 
 type Style = (value: string) => string;
@@ -296,6 +298,58 @@ function getNewPeerPreview(dependencies: DependencyAnalysis[]): NewPeerDependenc
   return Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function renderTransitiveConflicts(
+  lines: string[],
+  conflicts: NonNullable<AnalysisResult['transitiveDependencies']>
+): void {
+  if (conflicts.length === 0) {
+    return;
+  }
+
+  lines.push('');
+  lines.push(chalk.bold.yellow('Transitive React conflicts'));
+
+  for (const dependency of conflicts) {
+    const status = getStatusMeta(dependency.status);
+    lines.push(
+      `  ${status.style(status.symbol)} ${chalk.bold(dependency.name)} ${chalk.dim(
+        dependency.installedVersion
+      )}  ${status.style(status.label)}`
+    );
+    lines.push(`    ${chalk.dim('React support:')} ${dependency.supportedReactRange ?? 'unknown'}`);
+    lines.push(`    ${chalk.dim('required by:')} ${dependency.chain.join(` ${symbols.arrow} `)}`);
+  }
+
+  lines.push(
+    chalk.dim(
+      '  Transitive conflicts are not fixed automatically. Use overrides/resolutions or dedupe the graph.'
+    )
+  );
+}
+
+function renderPeerConflicts(
+  lines: string[],
+  conflicts: NonNullable<AnalysisResult['peerConflicts']>
+): void {
+  if (conflicts.length === 0) {
+    return;
+  }
+
+  lines.push('');
+  lines.push(chalk.bold.yellow('Peer dependency conflicts'));
+
+  for (const conflict of conflicts) {
+    lines.push(`  ${chalk.yellow(symbols.warning)} ${chalk.bold(conflict.peerName)}`);
+    for (const entry of conflict.packages) {
+      lines.push(
+        `    ${chalk.cyan(entry.packageName)} requires ${chalk.yellow(entry.requiredRange)}`
+      );
+    }
+  }
+
+  lines.push(chalk.dim('  Use overrides/resolutions or align the packages before installing.'));
+}
+
 function getColumns(width: number): Column[] | null {
   if (width < 92) {
     return null;
@@ -396,7 +450,12 @@ function renderStacked(
     const status = getStatusMeta(dep.status);
     const fix = getFixInfo(dep);
     const installed = getInstalledText(dep);
-    const declaredSuffix = dep.versionSource === 'package.json' ? chalk.dim(' (declared)') : '';
+    const declaredSuffix =
+      dep.versionSource === 'package.json'
+        ? chalk.dim(' (declared)')
+        : dep.versionSource === 'lockfile'
+          ? chalk.dim(' (lockfile)')
+          : '';
 
     lines.push(
       `${status.style(status.symbol)} ${chalk.bold(dep.name)} ${chalk.dim(installed)}${declaredSuffix}`
@@ -464,6 +523,10 @@ export function renderReport(result: AnalysisResult, options: ReportOptions = {}
 
   const compatible = deps.filter(dep => dep.status === 'compatible').length;
   const incompatible = deps.filter(dep => dep.status === 'incompatible').length;
+  const transitiveConflicts = (result.transitiveDependencies ?? []).filter(
+    dependency => dependency.status !== 'compatible'
+  );
+  const peerConflicts = result.peerConflicts ?? [];
   const dependencyNames = new Set(deps.map(dep => dep.name));
   const unknownPackages = new Set([
     ...deps.filter(dep => dep.status === 'unknown').map(dep => dep.name),
@@ -485,10 +548,15 @@ export function renderReport(result: AnalysisResult, options: ReportOptions = {}
     : (result.currentReactRange ?? chalk.dim('not found'));
 
   lines.push(chalk.bold('React Compatibility Report'));
+  if (options.workspaceLabel) {
+    lines.push(`Workspace ${chalk.bold(options.workspaceLabel)}`);
+  }
   lines.push(
     `Current React ${currentReact} ${chalk.dim(symbols.arrow)} Target ${chalk.cyan(
       result.targetReactVersion
-    )}${result.nodeVersion ? chalk.dim(`   Node ${result.nodeVersion}`) : ''}`
+    )}${result.nodeVersion ? chalk.dim(`   Node ${result.nodeVersion}`) : ''}${
+      result.lockfile ? chalk.dim(`   lockfile ${result.lockfile}`) : ''
+    }`
   );
 
   const frameworks = result.frameworks ?? [];
@@ -527,12 +595,57 @@ export function renderReport(result: AnalysisResult, options: ReportOptions = {}
     );
   }
 
+  if (transitiveConflicts.length > 0) {
+    lines.push(
+      chalk.yellow(
+        `${transitiveConflicts.length} transitive React conflict${
+          transitiveConflicts.length === 1 ? '' : 's'
+        } found with --deep.`
+      )
+    );
+  }
+
+  if (peerConflicts.length > 0) {
+    lines.push(
+      chalk.yellow(
+        `${peerConflicts.length} peer dependency conflict${
+          peerConflicts.length === 1 ? '' : 's'
+        } found between upgrade targets.`
+      )
+    );
+  }
+
+  const overrides = result.overrides ?? [];
+
+  if (overrides.length > 0) {
+    lines.push(
+      chalk.magenta(
+        `${overrides.length} package manager override${overrides.length === 1 ? '' : 's'} detected.`
+      )
+    );
+  }
+
+  if ((result.transitiveDependencies?.length ?? 0) > 0 && transitiveConflicts.length === 0) {
+    lines.push(
+      chalk.dim(
+        `Deep scan: checked ${result.transitiveDependencies?.length} transitive React package${
+          result.transitiveDependencies?.length === 1 ? '' : 's'
+        } with no conflicts.`
+      )
+    );
+  }
+
   if (deps.length === 0) {
     lines.push('');
-    lines.push(chalk.dim('No React-related dependencies found.'));
-    lines.push(
-      chalk.dim('Run npm install first, or use --include-dev to analyze devDependencies.')
-    );
+    if (transitiveConflicts.length > 0) {
+      lines.push(chalk.dim('No React-related direct dependencies found.'));
+      lines.push(chalk.dim('Transitive conflicts are shown below.'));
+    } else {
+      lines.push(chalk.dim('No React-related dependencies found.'));
+      lines.push(
+        chalk.dim('Run npm install first, or use --include-dev to analyze devDependencies.')
+      );
+    }
   } else {
     lines.push('');
 
@@ -686,6 +799,10 @@ export function renderReport(result: AnalysisResult, options: ReportOptions = {}
       }
     }
   }
+
+  renderTransitiveConflicts(lines, transitiveConflicts);
+  renderPeerConflicts(lines, peerConflicts);
+  lines.push(...renderOverrideSection(overrides, result.overrideWarnings ?? [], width));
 
   if (result.warnings.length > 0) {
     lines.push('');

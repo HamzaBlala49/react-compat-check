@@ -31,11 +31,33 @@ describe('buildJsonReport', () => {
       currentReactVersion: '18.2.0',
       currentReactRange: '^18.2.0',
       nodeVersion: '22.12.0',
+      lockfile: 'package-lock.json',
       frameworks: [
         {
           id: 'next',
           name: 'Next.js',
           guideUrl: 'https://nextjs.org/docs/app/guides/upgrading',
+        },
+      ],
+      transitiveDependencies: [
+        {
+          name: 'nested-widget',
+          installedVersion: '1.0.0',
+          status: 'incompatible',
+          supportedReactRange: '^16.8.0 || ^17.0.0',
+          requiredBy: ['react-select'],
+          chain: ['react-select', 'dialog'],
+          warnings: [],
+        },
+      ],
+      peerConflicts: [
+        {
+          peerName: 'react-intl',
+          packages: [
+            { packageName: 'react-select', requiredRange: '^7.0.0' },
+            { packageName: 'react-final-form', requiredRange: '^8.0.0' },
+          ],
+          message: 'Incompatible peer ranges',
         },
       ],
       dependencies: [
@@ -61,6 +83,14 @@ describe('buildJsonReport', () => {
             },
           ],
           homepageUrl: 'https://react-select.com',
+          override: {
+            packageName: 'react-select',
+            version: '5.8.0',
+            manager: 'npm',
+            selector: 'react-select',
+            source: 'package.json',
+            scope: 'direct',
+          },
           requiredUpgradesForNearest: [
             {
               name: 'emotion',
@@ -71,6 +101,22 @@ describe('buildJsonReport', () => {
           ],
         }),
         makeDependency({ name: 'react-router-dom' }),
+      ],
+      overrides: [
+        {
+          packageName: 'react-select',
+          version: '5.8.0',
+          manager: 'npm',
+          selector: 'react-select',
+          source: 'package.json',
+          scope: 'direct',
+        },
+      ],
+      overrideWarnings: [
+        {
+          packageName: 'react-select',
+          message: 'Override pins react-select to 5.8.0.',
+        },
       ],
       hasIncompatible: true,
       hasUnknown: false,
@@ -90,8 +136,21 @@ describe('buildJsonReport', () => {
       withRequiredUpgrades: 1,
       manualReviewNeeded: 1,
       withNewPeerDependencies: 1,
+      transitiveTotal: 1,
+      transitiveIncompatible: 1,
+      transitiveUnknown: 0,
+      peerConflictCount: 1,
+      overrideCount: 1,
+      overrideWarningCount: 1,
     });
     expect(report.nodeVersion).toBe('22.12.0');
+    expect(report.lockfile).toBe('package-lock.json');
+    expect(report.transitiveDependencies).toHaveLength(1);
+    expect(report.peerConflicts).toHaveLength(1);
+    expect(report.overrides).toHaveLength(1);
+    expect(report.overrideWarnings).toEqual([
+      { packageName: 'react-select', message: 'Override pins react-select to 5.8.0.' },
+    ]);
     expect(report.frameworks).toEqual([
       {
         id: 'next',
@@ -114,6 +173,11 @@ describe('buildJsonReport', () => {
     expect(dependencies[0].latestCompatibleVersion).toBe('5.10.2');
     expect(dependencies[0].latestSupportedReactRange).toBe('^16.8.0 || ^17.0.0 || ^18.0.0');
     expect(dependencies[0].kind).toBe('library');
+    expect(dependencies[0].override).toMatchObject({
+      packageName: 'react-select',
+      version: '5.8.0',
+      manager: 'npm',
+    });
     expect(dependencies[0].nearestCompatibleImpact).toBe('minor');
     expect(dependencies[0].nearestCompatibleDocsUrl).toBe(
       'https://www.npmjs.com/package/react-select/v/5.9.0'

@@ -17,6 +17,7 @@ import type {
 
 export interface AnalyzeDependencyOptions {
   installedPackage?: PackageJson | null;
+  lockedVersion?: string | null;
   registry?: RegistryOptions;
   includePrerelease?: boolean;
   checkEngines?: boolean;
@@ -251,6 +252,7 @@ export async function findLatestCompatibleVersion(
 interface TargetRequirements {
   upgrades: RequiredUpgrade[];
   newPeerDependencies: NewPeerDependency[];
+  peerRanges: Record<string, string>;
 }
 
 /**
@@ -267,13 +269,14 @@ async function analyzeTargetRequirements(
 ): Promise<TargetRequirements> {
   const upgrades: RequiredUpgrade[] = [];
   const newPeerDependencies: NewPeerDependency[] = [];
+  const peerRanges: Record<string, string> = {};
 
   try {
     const packument = metadata ?? (await fetchPackageMetadata(packageName, registryOptions));
     const targetVersionMeta = packument.versions[targetVersion];
 
     if (!targetVersionMeta) {
-      return { upgrades, newPeerDependencies };
+      return { upgrades, newPeerDependencies, peerRanges };
     }
 
     const peerDeps = targetVersionMeta.peerDependencies || {};
@@ -306,6 +309,10 @@ async function analyzeTargetRequirements(
       const normalizedRequiredRange = semver.validRange(requiredRange);
       const currentRange = projectDependencies[depName];
 
+      if (isPeerDependency && normalizedRequiredRange) {
+        peerRanges[depName] = requiredRange;
+      }
+
       if (!currentRange) {
         if (isPeerDependency && normalizedRequiredRange) {
           newPeerDependencies.push({
@@ -337,7 +344,7 @@ async function analyzeTargetRequirements(
     // Requirement analysis is best-effort and should not fail the package analysis.
   }
 
-  return { upgrades, newPeerDependencies };
+  return { upgrades, newPeerDependencies, peerRanges };
 }
 
 /**
@@ -352,11 +359,15 @@ async function analyzeTypeDefinitionDependency(
   dependencyType: DependencyType,
   options: AnalyzeDependencyOptions
 ): Promise<DependencyAnalysis> {
-  const { installedPackage, registry } = options;
-  const installedVersion = installedPackage?.version ?? safeMinVersion(declaredRange) ?? null;
+  const { installedPackage, lockedVersion, registry } = options;
+  const validLockedVersion = lockedVersion && semver.valid(lockedVersion) ? lockedVersion : null;
+  const installedVersion =
+    installedPackage?.version ?? validLockedVersion ?? safeMinVersion(declaredRange) ?? null;
   const versionSource = installedPackage?.version
     ? ('node_modules' as const)
-    : ('package.json' as const);
+    : validLockedVersion
+      ? ('lockfile' as const)
+      : ('package.json' as const);
   const targetVersion =
     semver.valid(targetReactVersion) ?? semver.coerce(targetReactVersion)?.version;
   const targetMajor = targetVersion ? semver.major(targetVersion) : null;
@@ -504,11 +515,21 @@ export async function analyzeDependency(
     );
   }
 
-  const { installedPackage, registry, includePrerelease = false, checkEngines = true } = options;
-  const installedVersion = installedPackage?.version ?? safeMinVersion(declaredRange) ?? null;
+  const {
+    installedPackage,
+    lockedVersion,
+    registry,
+    includePrerelease = false,
+    checkEngines = true,
+  } = options;
+  const validLockedVersion = lockedVersion && semver.valid(lockedVersion) ? lockedVersion : null;
+  const installedVersion =
+    installedPackage?.version ?? validLockedVersion ?? safeMinVersion(declaredRange) ?? null;
   const versionSource = installedPackage?.version
     ? ('node_modules' as const)
-    : ('package.json' as const);
+    : validLockedVersion
+      ? ('lockfile' as const)
+      : ('package.json' as const);
 
   try {
     const metadata = await fetchPackageMetadata(packageName, registry);
@@ -547,6 +568,8 @@ export async function analyzeDependency(
     let newPeerDependenciesForNearest: NewPeerDependency[] = [];
     let newPeerDependenciesForLatest: NewPeerDependency[] = [];
     let newPeerDependenciesForLatestCompatible: NewPeerDependency[] = [];
+    let peerRangesForNearest: Record<string, string> = {};
+    let peerRangesForLatestCompatible: Record<string, string> = {};
     const warnings: string[] = [];
 
     if (!installedMeta) {
@@ -588,6 +611,7 @@ export async function analyzeDependency(
         );
         requiredUpgradesForNearest = requirements.upgrades;
         newPeerDependenciesForNearest = requirements.newPeerDependencies;
+        peerRangesForNearest = requirements.peerRanges;
       }
 
       if (latestCompatibleVersion) {
@@ -600,6 +624,7 @@ export async function analyzeDependency(
         );
         requiredUpgradesForLatestCompatible = requirements.upgrades;
         newPeerDependenciesForLatestCompatible = requirements.newPeerDependencies;
+        peerRangesForLatestCompatible = requirements.peerRanges;
       }
 
       if (latestVersion !== 'unknown') {
@@ -710,6 +735,8 @@ export async function analyzeDependency(
       newPeerDependenciesForNearest,
       newPeerDependenciesForLatest,
       newPeerDependenciesForLatestCompatible,
+      peerRangesForNearest,
+      peerRangesForLatestCompatible,
       warnings,
     };
   } catch (error) {

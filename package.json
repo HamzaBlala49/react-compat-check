@@ -1,6 +1,6 @@
 {
   "name": "react-compat-check",
-  "version": "1.2.0",
+  "version": "1.5.0",
   "description": "CLI tool to check React dependency compatibility and upgrade packages",
   "type": "module",
   "main": "dist/lib.js",
@@ -48,7 +48,8 @@
     "commander": "^12.1.0",
     "inquirer": "^9.3.7",
     "ora": "^8.2.0",
-    "semver": "^7.6.3"
+    "semver": "^7.6.3",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/inquirer": "^9.0.7",

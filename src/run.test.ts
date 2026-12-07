@@ -16,6 +16,7 @@ vi.mock('./utils/registry.js', () => ({ resolveReactVersion: vi.fn() }));
 vi.mock('./utils/upgrader.js', () => ({
   applyFixMode: vi.fn(),
   applyUpgrades: vi.fn(),
+  collectCompanionUpgrades: vi.fn(() => []),
   collectNewPeerDependencies: vi.fn(() => []),
 }));
 vi.mock('./utils/prompts.js', () => ({
@@ -81,6 +82,10 @@ const baseOptions: CLIOptions = {
   strict: false,
   includePrerelease: false,
   engineCheck: false,
+  dryRun: false,
+  deep: false,
+  deepDepth: 4,
+  workspaces: false,
   projectPath: process.cwd(),
 };
 
@@ -156,13 +161,61 @@ describe('run', () => {
     await expect(run({ ...baseOptions, strict: true })).resolves.toBe(ExitCode.INCOMPATIBLE);
   });
 
+  it('fails in strict mode when override warnings remain', async () => {
+    vi.mocked(analyzeProject).mockResolvedValue(
+      makeResult({
+        dependencies: [makeDependency({ status: 'compatible' })],
+        overrideWarnings: [
+          {
+            packageName: 'react-select',
+            message: 'Override pins react-select to 5.8.0.',
+          },
+        ],
+      })
+    );
+
+    await expect(run({ ...baseOptions, strict: true })).resolves.toBe(ExitCode.INCOMPATIBLE);
+  });
+
   it('returns the incompatible exit code in non-interactive report mode', async () => {
+    await expect(run(baseOptions)).resolves.toBe(ExitCode.INCOMPATIBLE);
+  });
+
+  it('returns an incompatible exit code for peer conflicts that cannot be fixed', async () => {
+    vi.mocked(analyzeProject).mockResolvedValue(
+      makeResult({
+        dependencies: [makeDependency({ status: 'compatible' })],
+        hasIncompatible: true,
+        peerConflicts: [
+          {
+            peerName: 'react-intl',
+            packages: [
+              { packageName: 'widget-a', requiredRange: '^7.0.0' },
+              { packageName: 'widget-b', requiredRange: '^8.0.0' },
+            ],
+            message: 'Incompatible peer ranges',
+          },
+        ],
+      })
+    );
+
     await expect(run(baseOptions)).resolves.toBe(ExitCode.INCOMPATIBLE);
   });
 
   it('applies auto-fixes and returns success when every package is upgraded', async () => {
     await expect(run({ ...baseOptions, fix: 'nearest' })).resolves.toBe(ExitCode.SUCCESS);
     expect(applyUpgrades).toHaveBeenCalled();
+  });
+
+  it('does not write or install during a dry run', async () => {
+    await expect(run({ ...baseOptions, fix: 'nearest', dryRun: true })).resolves.toBe(
+      ExitCode.SUCCESS
+    );
+    expect(applyUpgrades).not.toHaveBeenCalled();
+  });
+
+  it('requires --fix when --dry-run is set', async () => {
+    await expect(run({ ...baseOptions, dryRun: true })).rejects.toThrow('--dry-run requires --fix');
   });
 
   it('returns the incompatible exit code when an auto-fix target is unavailable', async () => {

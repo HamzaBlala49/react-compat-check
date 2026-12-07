@@ -20,9 +20,14 @@ async function writeJson(path: string, data: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(data, null, 2)}\n`, 'utf-8');
 }
 
-async function createProject(): Promise<string> {
+async function createTempDirectory(): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'react-compat-check-project-'));
   tempDirectories.push(directory);
+  return directory;
+}
+
+async function createProject(): Promise<string> {
+  const directory = await createTempDirectory();
 
   await writeJson(join(directory, 'package.json'), {
     name: 'fixture',
@@ -159,6 +164,62 @@ describe('analyzeProject', () => {
     expect(progress[progress.length - 1]).toMatch(/^2\/2:/);
   });
 
+  it('uses package-lock.json versions when node_modules is missing', async () => {
+    const directory = await createTempDirectory();
+    await writeJson(join(directory, 'package.json'), {
+      name: 'lockfile-fixture',
+      dependencies: {
+        react: '^18.2.0',
+        'react-select': '^5.8.0',
+      },
+    });
+    await writeJson(join(directory, 'package-lock.json'), {
+      lockfileVersion: 3,
+      packages: {
+        'node_modules/react-select': { version: '5.8.0' },
+      },
+    });
+
+    const fetchImpl = vi.fn(async () => {
+      return jsonResponse({
+        name: 'react-select',
+        'dist-tags': { latest: '5.9.0' },
+        versions: {
+          '5.8.0': {
+            name: 'react-select',
+            version: '5.8.0',
+            peerDependencies: { react: '^16.8.0 || ^17.0.0 || ^18.0.0' },
+          },
+          '5.9.0': {
+            name: 'react-select',
+            version: '5.9.0',
+            peerDependencies: { react: '^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0' },
+          },
+        },
+      });
+    });
+
+    const result = await analyzeProject('19.0.0', {
+      includeDev: false,
+      includeOptional: false,
+      checkEngines: false,
+      projectPath: directory,
+      registry: {
+        cache: false,
+        fetchImpl: fetchImpl as RegistryOptions['fetchImpl'],
+      },
+    });
+
+    const select = result.dependencies.find(dep => dep.name === 'react-select');
+    expect(result.lockfile).toBe('package-lock.json');
+    expect(select).toMatchObject({
+      installedVersion: '5.8.0',
+      versionSource: 'lockfile',
+      status: 'incompatible',
+      nearestCompatibleVersion: '5.9.0',
+    });
+  });
+
   it('records registry failures as warnings instead of dropping them silently', async () => {
     const directory = await createProject();
     const fetchImpl = vi.fn(async (url: string | URL | Request) => {
@@ -204,5 +265,39 @@ describe('analyzeProject', () => {
       packageName: 'broken-pkg',
     });
     expect(result.warnings[0].message).toContain('HTTP 500');
+  });
+
+  it('reads package manager overrides from the workspace root', async () => {
+    const root = await createTempDirectory();
+    const workspace = join(root, 'packages', 'app');
+    await writeJson(join(root, 'package.json'), {
+      name: 'monorepo',
+      overrides: {
+        'react-select': '5.8.0',
+      },
+    });
+    await writeJson(join(workspace, 'package.json'), {
+      name: 'app',
+      dependencies: {
+        react: '^19.2.0',
+      },
+    });
+
+    const result = await analyzeProject('19.2.0', {
+      includeDev: false,
+      includeOptional: false,
+      checkEngines: false,
+      projectPath: workspace,
+      overridesPath: root,
+    });
+
+    expect(result.overrides).toHaveLength(1);
+    expect(result.overrides?.[0]).toMatchObject({
+      packageName: 'react-select',
+      version: '5.8.0',
+      manager: 'npm',
+      source: join('..', '..', 'package.json'),
+    });
+    expect(result.overrideWarnings).toEqual([]);
   });
 });

@@ -868,6 +868,12 @@ p {
     linear-gradient(155deg, rgba(188, 140, 255, 0.08), transparent 50%), rgba(13, 17, 23, 0.8);
 }
 
+.feature-card-wide {
+  grid-column: 1 / -1;
+  background:
+    linear-gradient(155deg, rgba(88, 166, 255, 0.09), transparent 55%), rgba(13, 17, 23, 0.8);
+}
+
 .feature-icon {
   display: grid;
   place-items: center;

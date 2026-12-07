@@ -3,6 +3,11 @@ import type { AnalysisResult, CompatibilityStatus, DependencyAnalysis } from '..
 
 const JSON_SCHEMA_VERSION = 2;
 
+export interface JsonReportOptions {
+  workspace?: { name: string; path: string };
+  rootPath?: string;
+}
+
 function sortDependencies(dependencies: DependencyAnalysis[]): DependencyAnalysis[] {
   const order: Record<CompatibilityStatus, number> = {
     incompatible: 0,
@@ -68,6 +73,7 @@ function serializeDependency(dep: DependencyAnalysis): Record<string, unknown> {
     homepageUrl: dep.homepageUrl ?? null,
     repositoryUrl: dep.repositoryUrl ?? null,
     dependencyType: dep.dependencyType,
+    override: dep.override ?? null,
     requiredUpgradesForNearest: serializeUpgradeList(dep.requiredUpgradesForNearest),
     requiredUpgradesForLatest: serializeUpgradeList(dep.requiredUpgradesForLatest),
     requiredUpgradesForLatestCompatible: serializeUpgradeList(
@@ -85,7 +91,10 @@ function serializeDependency(dep: DependencyAnalysis): Record<string, unknown> {
 /**
  * Build the machine-readable report object.
  */
-export function buildJsonReport(result: AnalysisResult): Record<string, unknown> {
+export function buildJsonReport(
+  result: AnalysisResult,
+  options: JsonReportOptions = {}
+): Record<string, unknown> {
   const dependencies = sortDependencies(result.dependencies);
   const incompatible = dependencies.filter(dep => dep.status === 'incompatible');
   const withRequiredUpgrades = dependencies.filter(
@@ -105,11 +114,23 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
   const newPeerNames = new Set(
     dependencies.flatMap(dep => (dep.newPeerDependenciesForNearest ?? []).map(peer => peer.name))
   );
+  const transitiveDependencies = result.transitiveDependencies ?? [];
+  const transitiveIncompatible = transitiveDependencies.filter(
+    dependency => dependency.status === 'incompatible'
+  ).length;
+  const transitiveUnknown = transitiveDependencies.filter(
+    dependency => dependency.status === 'unknown'
+  ).length;
+  const overrides = result.overrides ?? [];
+  const overrideWarnings = result.overrideWarnings ?? [];
 
   return {
     schemaVersion: JSON_SCHEMA_VERSION,
     targetReactVersion: result.targetReactVersion,
+    ...(options.workspace ? { workspace: options.workspace } : {}),
+    ...(options.rootPath ? { rootPath: options.rootPath } : {}),
     nodeVersion: result.nodeVersion ?? null,
+    lockfile: result.lockfile ?? null,
     currentReact: {
       version: result.currentReactVersion,
       range: result.currentReactRange,
@@ -123,6 +144,12 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
       withRequiredUpgrades,
       manualReviewNeeded: manualReviewItems.length,
       withNewPeerDependencies: newPeerNames.size,
+      transitiveTotal: transitiveDependencies.length,
+      transitiveIncompatible,
+      transitiveUnknown,
+      peerConflictCount: (result.peerConflicts ?? []).length,
+      overrideCount: overrides.length,
+      overrideWarningCount: overrideWarnings.length,
     },
     hasIncompatible: result.hasIncompatible,
     hasUnknown: result.hasUnknown,
@@ -136,6 +163,10 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
     })),
     aiReviewPrompt:
       manualReviewItems.length > 0 ? buildAiReviewPrompt(manualReviewItems, result) : null,
+    transitiveDependencies,
+    peerConflicts: result.peerConflicts ?? [],
+    overrides,
+    overrideWarnings,
     dependencies: dependencies.map(dep => {
       const item = manualReviewByName.get(dep.name);
 
@@ -157,6 +188,6 @@ export function buildJsonReport(result: AnalysisResult): Record<string, unknown>
 /**
  * Output analysis results as JSON.
  */
-export function outputJson(result: AnalysisResult): void {
-  console.log(JSON.stringify(buildJsonReport(result), null, 2));
+export function outputJson(result: AnalysisResult, options: JsonReportOptions = {}): void {
+  console.log(JSON.stringify(buildJsonReport(result, options), null, 2));
 }

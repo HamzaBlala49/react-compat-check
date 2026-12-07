@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import chalk from 'chalk';
 import {
   readPackageJson,
@@ -147,7 +149,8 @@ export interface ApplyUpgradesResult {
   skippedPackages: string[];
 }
 
-const NON_REGISTRY_RANGE = /^(workspace|file|link|portal|patch|git|ssh|https?):/i;
+const NON_REGISTRY_RANGE =
+  /^(workspace|file|link|portal|patch|npm|catalog|git|ssh|https?|github|gitlab|bitbucket|gist):/i;
 
 function isRegistryRange(range: string | undefined): boolean {
   return !range || !NON_REGISTRY_RANGE.test(range);
@@ -338,7 +341,8 @@ export async function applyUpgrades(
   selections: UpgradeSelection[],
   allDeps: DependencyAnalysis[],
   includeCompanions: boolean = true,
-  projectPath: string = process.cwd()
+  projectPath: string = process.cwd(),
+  installPath: string = projectPath
 ): Promise<ApplyUpgradesResult> {
   const upgrades = selections.filter(s => s.action !== 'skip');
 
@@ -346,6 +350,28 @@ export async function applyUpgrades(
     console.log(chalk.yellow('No upgrades to apply.'));
     return { success: true, updatedPackages: [], skippedPackages: [] };
   }
+
+  const packageJsonPath = join(projectPath, 'package.json');
+  let backup: string | null = null;
+
+  try {
+    backup = await readFile(packageJsonPath, 'utf-8');
+  } catch {
+    // The update step will surface a missing package.json.
+  }
+
+  const restoreBackup = async (): Promise<void> => {
+    if (backup === null) {
+      return;
+    }
+
+    try {
+      await writeFile(packageJsonPath, backup, 'utf-8');
+      console.log(chalk.yellow('  Restored package.json after the failed install.'));
+    } catch {
+      // Ignore restore failures; the original error is more useful.
+    }
+  };
 
   try {
     const updateResult = await updatePackageJson(
@@ -363,14 +389,19 @@ export async function applyUpgrades(
       };
     }
 
-    const installSuccess = await runInstall(projectPath);
+    const installSuccess = await runInstall(installPath);
+
+    if (!installSuccess) {
+      await restoreBackup();
+    }
 
     return {
       success: installSuccess,
-      updatedPackages: updateResult.updatedPackages,
+      updatedPackages: installSuccess ? updateResult.updatedPackages : [],
       skippedPackages: updateResult.skippedPackages,
     };
   } catch (error) {
+    await restoreBackup();
     console.error(chalk.red(`Failed to apply upgrades: ${(error as Error).message}`));
     return { success: false, updatedPackages: [], skippedPackages: [] };
   }

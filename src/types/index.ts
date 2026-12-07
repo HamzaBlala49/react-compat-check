@@ -31,7 +31,34 @@ export type DependencyType = 'dependencies' | 'devDependencies' | 'optionalDepen
 /**
  * Where the installed version information came from
  */
-export type VersionSource = 'node_modules' | 'package.json';
+export type VersionSource = 'node_modules' | 'lockfile' | 'package.json';
+
+/**
+ * Whether a dependency is direct or reached through the dependency tree
+ */
+export type DependencyScope = 'direct' | 'transitive';
+
+/**
+ * A React-related package found in the transitive dependency tree
+ */
+export interface TransitiveDependency {
+  name: string;
+  installedVersion: string;
+  status: CompatibilityStatus;
+  supportedReactRange: string | null;
+  requiredBy: string[];
+  chain: string[];
+  warnings: string[];
+}
+
+/**
+ * Two or more direct packages requiring incompatible peer ranges
+ */
+export interface PeerConflict {
+  peerName: string;
+  packages: Array<{ packageName: string; requiredRange: string }>;
+  message: string;
+}
 
 /**
  * Kind of package being analyzed
@@ -78,6 +105,14 @@ export interface CLIOptions {
   strict: boolean;
   includePrerelease: boolean;
   engineCheck: boolean;
+  dryRun: boolean;
+  deep: boolean;
+  deepDepth: number;
+  workspaces: boolean;
+  workspace?: string;
+  installPath?: string;
+  workspaceName?: string;
+  workspacePath?: string;
   projectPath: string;
 }
 
@@ -111,7 +146,11 @@ export interface AnalyzeOptions {
   includeOptional: boolean;
   includePrerelease?: boolean;
   checkEngines?: boolean;
+  deep?: boolean;
+  deepDepth?: number;
   projectPath?: string;
+  /** Monorepo root whose package manager overrides apply to this project */
+  overridesPath?: string;
   concurrency?: number;
   registry?: RegistryOptions;
   onProgress?: (progress: AnalysisProgress) => void;
@@ -141,6 +180,8 @@ export interface DependencyAnalysis {
   versionSource: VersionSource;
   /** Library dependency or React type definitions */
   kind?: PackageKind;
+  /** Direct dependency or transitive package */
+  scope?: DependencyScope;
   status: CompatibilityStatus;
   supportedReactRange: string | null;
   nearestCompatibleVersion: string | null;
@@ -170,6 +211,8 @@ export interface DependencyAnalysis {
   /** Package repository, when known from installed metadata or npm */
   repositoryUrl?: string | null;
   dependencyType: DependencyType;
+  /** Package manager override that applies to this dependency, when detected */
+  override?: PackageOverride;
   /** Companion upgrades required when upgrading to the nearest compatible version */
   requiredUpgradesForNearest: RequiredUpgrade[];
   /** Companion upgrades required by the latest published version */
@@ -182,6 +225,10 @@ export interface DependencyAnalysis {
   newPeerDependenciesForLatest?: NewPeerDependency[];
   /** New peers required by the latest compatible version */
   newPeerDependenciesForLatestCompatible?: NewPeerDependency[];
+  /** Peer ranges required by the nearest compatible target */
+  peerRangesForNearest?: Record<string, string>;
+  /** Peer ranges required by the latest compatible target */
+  peerRangesForLatestCompatible?: Record<string, string>;
   /** Non-fatal warnings for this package */
   warnings: string[];
 }
@@ -207,10 +254,91 @@ export interface AnalysisResult {
   nodeVersion?: string;
   /** Detected frameworks, used for migration guidance only */
   frameworks?: FrameworkInfo[];
+  /** Lockfile used to resolve versions when node_modules is missing */
+  lockfile?: string | null;
   dependencies: DependencyAnalysis[];
+  /** React-related packages found by `--deep` */
+  transitiveDependencies?: TransitiveDependency[];
+  /** Cross-package peer range conflicts between direct dependencies */
+  peerConflicts?: PeerConflict[];
+  /** Package manager overrides/resolutions that apply to the project */
+  overrides?: PackageOverride[];
+  /** Override-related risks that may constrain automatic fixes */
+  overrideWarnings?: OverrideWarning[];
   hasIncompatible: boolean;
   hasUnknown: boolean;
   warnings: AnalysisWarning[];
+}
+
+/**
+ * A package in a monorepo workspace
+ */
+export interface WorkspacePackage {
+  name: string;
+  relativePath: string;
+  absolutePath: string;
+}
+
+/**
+ * Analysis result for one workspace package
+ */
+export interface WorkspaceAnalysis {
+  workspace: WorkspacePackage;
+  result: AnalysisResult;
+}
+
+/**
+ * Aggregated result for all selected workspaces
+ */
+export interface WorkspacesAnalysisResult {
+  rootPath: string;
+  targetReactVersion: string;
+  workspaces: WorkspaceAnalysis[];
+  /** Root package manager overrides that apply to every workspace */
+  overrides?: PackageOverride[];
+  /** Aggregated override warnings from workspace analyses */
+  overrideWarnings?: OverrideWarning[];
+  hasIncompatible: boolean;
+  hasUnknown: boolean;
+  warnings: string[];
+}
+
+/**
+ * Package manager that owns an override/resolution entry
+ */
+export type OverrideManager = 'npm' | 'yarn' | 'pnpm';
+
+/**
+ * How broadly an override selector applies
+ */
+export type OverrideScope = 'direct' | 'transitive' | 'all';
+
+/**
+ * A package manager override or resolution read from package.json
+ */
+export interface PackageOverride {
+  /** Package targeted by the override */
+  packageName: string;
+  /** Version or range forced by the override */
+  version: string;
+  /** Syntax that produced the entry */
+  manager: OverrideManager;
+  /** Original selector, including parent paths for nested overrides */
+  selector: string;
+  /** package.json path relative to the analyzed project */
+  source: string;
+  /** Parent selector for nested overrides, when applicable */
+  parent?: string;
+  /** Whether the selector targets direct dependencies, transitive ones, or both */
+  scope: OverrideScope;
+}
+
+/**
+ * A warning caused by an override that may limit automatic fixes
+ */
+export interface OverrideWarning {
+  packageName: string;
+  message: string;
 }
 
 /**
@@ -267,6 +395,10 @@ export interface PackageJson {
   packageManager?: string;
   homepage?: string;
   repository?: string | { type?: string; url?: string };
+  workspaces?: unknown;
+  overrides?: unknown;
+  resolutions?: unknown;
+  pnpm?: { overrides?: unknown };
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
