@@ -1,0 +1,14 @@
+{
+  "name": "example-yarn-resolutions",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Yarn resolutions with a wildcard React override.",
+  "dependencies": {
+    "react": "18.2.0",
+    "react-select": "5.8.0"
+  },
+  "resolutions": {
+    "**/react": "18.2.0",
+    "react-select": "5.8.0"
+  }
+}

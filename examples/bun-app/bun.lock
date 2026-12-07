@@ -1,0 +1,18 @@
+{
+  // Bun text lockfiles are JSONC: comments and trailing commas are allowed.
+  "lockfileVersion": 1,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "example-bun-app",
+      "dependencies": {
+        "react": "18.2.0",
+        "react-select": "5.8.0",
+      },
+    },
+  },
+  "packages": {
+    "react": ["react@18.2.0", "", {}, "sha512-example-react"],
+    "react-select": ["react-select@5.8.0", "", { "peerDependencies": { "react": "^16.8.0 || ^17.0.0 || ^18.0.0" } }, "sha512-example-react-select"],
+  },
+}

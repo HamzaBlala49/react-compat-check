@@ -1,0 +1,12 @@
+{
+  "name": "example-strict-override",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Override-only warning: non-strict succeeds, strict fails.",
+  "dependencies": {
+    "react": "18.2.0"
+  },
+  "overrides": {
+    "react": "18.2.0"
+  }
+}

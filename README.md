@@ -51,6 +51,18 @@ pnpm dlx react-compat-check
 bunx react-compat-check
 ```
 
+## Examples
+
+Ready-to-run fixtures live in [`examples/`](examples/). They cover a single app, a deep transitive conflict, npm workspaces, Bun lockfiles, npm/Yarn/pnpm overrides, aliases, and every CLI flag.
+
+```bash
+npm run build
+bash examples/manual-test.sh
+node examples/verify-cli.mjs
+```
+
+See [`examples/README.md`](examples/README.md) for the full manual checklist and expected output. The verify script asserts 41 CLI behaviors, including an isolated real `--fix` install and deep scans when `examples/deep-app/node_modules` is installed.
+
 ### Why not just `npm outdated`?
 
 `npm outdated` tells you what is newer. It does not tell you whether an update supports React 19, whether the latest release dropped React support, or whether companion packages need to move together. `react-compat-check` focuses on that compatibility layer.
@@ -334,7 +346,7 @@ Package manager overrides
   These rules can pin installed versions and limit automatic fixes.
   • react-select → 5.8.0 (npm, package.json)
   • react → 18.2.0 (npm · transitive, package.json)
-    via chart-lib
+    selector: chart-lib > react
 
   ! react-select: Override "react-select" pins react-select to 5.8.0; suggested 5.9.0 / 5.10.2 are outside that range, so --fix may not change the installed version.
 ```

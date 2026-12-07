@@ -211,7 +211,7 @@ describe('renderReport', () => {
     expect(output).toContain('Package manager overrides');
     expect(output).toContain('react-select');
     expect(output).toContain('5.8.0');
-    expect(output).toContain('via chart-lib');
+    expect(output).toContain('selector: chart-lib > react');
     expect(output).toContain('may not');
     expect(output).toContain('change the installed version');
   });

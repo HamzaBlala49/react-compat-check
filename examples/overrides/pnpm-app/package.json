@@ -1,0 +1,10 @@
+{
+  "name": "example-pnpm-overrides",
+  "version": "1.0.0",
+  "private": true,
+  "description": "pnpm overrides in pnpm-workspace.yaml.",
+  "dependencies": {
+    "react": "18.2.0",
+    "react-select": "5.8.0"
+  }
+}
