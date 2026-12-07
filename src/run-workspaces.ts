@@ -118,17 +118,26 @@ export async function runWorkspaces(options: CLIOptions): Promise<ExitCode> {
   const graphConflicts = countGraphConflicts(aggregate);
   const strictFailure =
     options.strict &&
-    (aggregate.hasUnknown || aggregate.warnings.length > 0 || manualReviewNeeded > 0);
+    (aggregate.hasUnknown ||
+      aggregate.warnings.length > 0 ||
+      (aggregate.overrideWarnings?.length ?? 0) > 0 ||
+      manualReviewNeeded > 0);
 
   if (!aggregate.hasIncompatible) {
     if (!options.json) {
       if (strictFailure) {
-        displayWarning('Strict mode: unknown checks, warnings, or manual reviews remain.');
-      } else if (aggregate.hasUnknown || aggregate.warnings.length > 0) {
+        displayWarning(
+          'Strict mode: unknown checks, warnings, overrides, or manual reviews remain.'
+        );
+      } else if (
+        aggregate.hasUnknown ||
+        aggregate.warnings.length > 0 ||
+        (aggregate.overrideWarnings?.length ?? 0) > 0
+      ) {
         displayInfo(
           `No incompatible packages found in ${aggregate.workspaces.length} workspace${
             aggregate.workspaces.length === 1 ? '' : 's'
-          }.`
+          }, but overrides, warnings, or unknown checks remain.`
         );
       } else {
         displaySuccess(`All workspaces are compatible with React ${targetReactVersion}.`);
@@ -270,7 +279,7 @@ export async function runWorkspaces(options: CLIOptions): Promise<ExitCode> {
   }
 
   if (strictFailure) {
-    displayWarning('Strict mode: unknown checks, warnings, or manual reviews remain.');
+    displayWarning('Strict mode: unknown checks, warnings, overrides, or manual reviews remain.');
     return ExitCode.INCOMPATIBLE;
   }
 

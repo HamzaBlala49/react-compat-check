@@ -1,6 +1,6 @@
 {
   "name": "react-compat-check",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "CLI tool to check React dependency compatibility and upgrade packages",
   "type": "module",
   "main": "dist/lib.js",

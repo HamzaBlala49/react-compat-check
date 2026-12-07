@@ -173,6 +173,49 @@ describe('renderReport', () => {
     expect(output).toContain('react-intl');
   });
 
+  it('renders package manager overrides and blocking warnings', () => {
+    const output = renderReport(
+      {
+        ...result,
+        overrides: [
+          {
+            packageName: 'react-select',
+            version: '5.8.0',
+            manager: 'npm',
+            selector: 'react-select',
+            source: 'package.json',
+            scope: 'direct',
+          },
+          {
+            packageName: 'react',
+            version: '18.2.0',
+            manager: 'npm',
+            selector: 'chart-lib > react',
+            source: 'package.json',
+            parent: 'chart-lib',
+            scope: 'transitive',
+          },
+        ],
+        overrideWarnings: [
+          {
+            packageName: 'react-select',
+            message:
+              'Override "react-select" pins react-select to 5.8.0; suggested 5.9.0 / 5.10.2 are outside that range, so --fix may not change the installed version.',
+          },
+        ],
+      },
+      { width: 140 }
+    );
+
+    expect(output).toContain('2 package manager overrides detected');
+    expect(output).toContain('Package manager overrides');
+    expect(output).toContain('react-select');
+    expect(output).toContain('5.8.0');
+    expect(output).toContain('via chart-lib');
+    expect(output).toContain('may not');
+    expect(output).toContain('change the installed version');
+  });
+
   it('renders a medium table without the React support column', () => {
     const output = renderReport(result, { width: 100 });
 

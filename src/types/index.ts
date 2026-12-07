@@ -149,6 +149,8 @@ export interface AnalyzeOptions {
   deep?: boolean;
   deepDepth?: number;
   projectPath?: string;
+  /** Monorepo root whose package manager overrides apply to this project */
+  overridesPath?: string;
   concurrency?: number;
   registry?: RegistryOptions;
   onProgress?: (progress: AnalysisProgress) => void;
@@ -209,6 +211,8 @@ export interface DependencyAnalysis {
   /** Package repository, when known from installed metadata or npm */
   repositoryUrl?: string | null;
   dependencyType: DependencyType;
+  /** Package manager override that applies to this dependency, when detected */
+  override?: PackageOverride;
   /** Companion upgrades required when upgrading to the nearest compatible version */
   requiredUpgradesForNearest: RequiredUpgrade[];
   /** Companion upgrades required by the latest published version */
@@ -257,6 +261,10 @@ export interface AnalysisResult {
   transitiveDependencies?: TransitiveDependency[];
   /** Cross-package peer range conflicts between direct dependencies */
   peerConflicts?: PeerConflict[];
+  /** Package manager overrides/resolutions that apply to the project */
+  overrides?: PackageOverride[];
+  /** Override-related risks that may constrain automatic fixes */
+  overrideWarnings?: OverrideWarning[];
   hasIncompatible: boolean;
   hasUnknown: boolean;
   warnings: AnalysisWarning[];
@@ -286,9 +294,51 @@ export interface WorkspacesAnalysisResult {
   rootPath: string;
   targetReactVersion: string;
   workspaces: WorkspaceAnalysis[];
+  /** Root package manager overrides that apply to every workspace */
+  overrides?: PackageOverride[];
+  /** Aggregated override warnings from workspace analyses */
+  overrideWarnings?: OverrideWarning[];
   hasIncompatible: boolean;
   hasUnknown: boolean;
   warnings: string[];
+}
+
+/**
+ * Package manager that owns an override/resolution entry
+ */
+export type OverrideManager = 'npm' | 'yarn' | 'pnpm';
+
+/**
+ * How broadly an override selector applies
+ */
+export type OverrideScope = 'direct' | 'transitive' | 'all';
+
+/**
+ * A package manager override or resolution read from package.json
+ */
+export interface PackageOverride {
+  /** Package targeted by the override */
+  packageName: string;
+  /** Version or range forced by the override */
+  version: string;
+  /** Syntax that produced the entry */
+  manager: OverrideManager;
+  /** Original selector, including parent paths for nested overrides */
+  selector: string;
+  /** package.json path relative to the analyzed project */
+  source: string;
+  /** Parent selector for nested overrides, when applicable */
+  parent?: string;
+  /** Whether the selector targets direct dependencies, transitive ones, or both */
+  scope: OverrideScope;
+}
+
+/**
+ * A warning caused by an override that may limit automatic fixes
+ */
+export interface OverrideWarning {
+  packageName: string;
+  message: string;
 }
 
 /**
@@ -346,6 +396,9 @@ export interface PackageJson {
   homepage?: string;
   repository?: string | { type?: string; url?: string };
   workspaces?: unknown;
+  overrides?: unknown;
+  resolutions?: unknown;
+  pnpm?: { overrides?: unknown };
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;

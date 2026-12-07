@@ -27,6 +27,8 @@ export function buildWorkspacesJsonReport(
         incompatible: summary.incompatible ?? 0,
         unknown: summary.unknown ?? 0,
         graphConflicts: transitiveConflicts + peerConflicts,
+        overrideCount: analysis.result.overrides?.length ?? 0,
+        overrideWarningCount: analysis.result.overrideWarnings?.length ?? 0,
       },
       report,
     };
@@ -52,10 +54,14 @@ export function buildWorkspacesJsonReport(
     summary: {
       workspaces: workspaces.length,
       ...summary,
+      overrideCount: aggregate.overrides?.length ?? 0,
+      overrideWarningCount: aggregate.overrideWarnings?.length ?? 0,
     },
     hasIncompatible: aggregate.hasIncompatible,
     hasUnknown: aggregate.hasUnknown,
     warnings: aggregate.warnings,
+    overrides: aggregate.overrides ?? [],
+    overrideWarnings: aggregate.overrideWarnings ?? [],
     workspaces,
   };
 }

@@ -73,6 +73,7 @@ function serializeDependency(dep: DependencyAnalysis): Record<string, unknown> {
     homepageUrl: dep.homepageUrl ?? null,
     repositoryUrl: dep.repositoryUrl ?? null,
     dependencyType: dep.dependencyType,
+    override: dep.override ?? null,
     requiredUpgradesForNearest: serializeUpgradeList(dep.requiredUpgradesForNearest),
     requiredUpgradesForLatest: serializeUpgradeList(dep.requiredUpgradesForLatest),
     requiredUpgradesForLatestCompatible: serializeUpgradeList(
@@ -120,6 +121,8 @@ export function buildJsonReport(
   const transitiveUnknown = transitiveDependencies.filter(
     dependency => dependency.status === 'unknown'
   ).length;
+  const overrides = result.overrides ?? [];
+  const overrideWarnings = result.overrideWarnings ?? [];
 
   return {
     schemaVersion: JSON_SCHEMA_VERSION,
@@ -145,6 +148,8 @@ export function buildJsonReport(
       transitiveIncompatible,
       transitiveUnknown,
       peerConflictCount: (result.peerConflicts ?? []).length,
+      overrideCount: overrides.length,
+      overrideWarningCount: overrideWarnings.length,
     },
     hasIncompatible: result.hasIncompatible,
     hasUnknown: result.hasUnknown,
@@ -160,6 +165,8 @@ export function buildJsonReport(
       manualReviewItems.length > 0 ? buildAiReviewPrompt(manualReviewItems, result) : null,
     transitiveDependencies,
     peerConflicts: result.peerConflicts ?? [],
+    overrides,
+    overrideWarnings,
     dependencies: dependencies.map(dep => {
       const item = manualReviewByName.get(dep.name);
 

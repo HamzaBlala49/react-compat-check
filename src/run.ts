@@ -99,6 +99,7 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
       deep: options.deep,
       deepDepth: options.deepDepth,
       projectPath: options.projectPath,
+      overridesPath: options.installPath ?? options.projectPath,
       concurrency: options.concurrency,
       registry: registryOptions,
       onProgress: progress => {
@@ -120,7 +121,11 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
 
   const manualReviewNeeded = getManualReviewItems(result).length;
   const strictFailure =
-    options.strict && (result.hasUnknown || result.warnings.length > 0 || manualReviewNeeded > 0);
+    options.strict &&
+    (result.hasUnknown ||
+      result.warnings.length > 0 ||
+      (result.overrideWarnings?.length ?? 0) > 0 ||
+      manualReviewNeeded > 0);
 
   const workspaceInfo =
     options.workspaceName && options.workspacePath
@@ -151,7 +156,17 @@ export async function run(options: CLIOptions): Promise<ExitCode> {
   if (!result.hasIncompatible) {
     if (!options.json) {
       if (strictFailure) {
-        displayWarning('Strict mode: unknown checks, warnings, or manual reviews remain.');
+        displayWarning(
+          'Strict mode: unknown checks, warnings, overrides, or manual reviews remain.'
+        );
+      } else if (
+        result.hasUnknown ||
+        result.warnings.length > 0 ||
+        (result.overrideWarnings?.length ?? 0) > 0
+      ) {
+        displayInfo(
+          'No incompatible React packages found, but overrides, warnings, or unknown checks remain.'
+        );
       } else {
         displaySuccess(`All React packages are compatible with React ${targetReactVersion}.`);
       }

@@ -161,6 +161,22 @@ describe('run', () => {
     await expect(run({ ...baseOptions, strict: true })).resolves.toBe(ExitCode.INCOMPATIBLE);
   });
 
+  it('fails in strict mode when override warnings remain', async () => {
+    vi.mocked(analyzeProject).mockResolvedValue(
+      makeResult({
+        dependencies: [makeDependency({ status: 'compatible' })],
+        overrideWarnings: [
+          {
+            packageName: 'react-select',
+            message: 'Override pins react-select to 5.8.0.',
+          },
+        ],
+      })
+    );
+
+    await expect(run({ ...baseOptions, strict: true })).resolves.toBe(ExitCode.INCOMPATIBLE);
+  });
+
   it('returns the incompatible exit code in non-interactive report mode', async () => {
     await expect(run(baseOptions)).resolves.toBe(ExitCode.INCOMPATIBLE);
   });

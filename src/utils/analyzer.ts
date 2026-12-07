@@ -8,6 +8,7 @@ import { analyzeDependency, isReactRelatedPackage } from './compatibility.js';
 import { mapWithConcurrency } from './concurrency.js';
 import { detectFrameworks } from './frameworks.js';
 import { readLockfileVersions } from './lockfile.js';
+import { applyOverridesToDependencies, readPackageOverrides } from './overrides.js';
 import { findPeerConflicts } from './peer-conflicts.js';
 import { scanTransitiveDependencies } from './transitive.js';
 import { isTypeDefinitionPackage } from './types-packages.js';
@@ -38,6 +39,7 @@ export async function analyzeProject(
 ): Promise<AnalysisResult> {
   const projectPath = options.projectPath ?? process.cwd();
   const packageJson = await readPackageJson(projectPath);
+  const overrides = await readPackageOverrides(projectPath, options.overridesPath ?? projectPath);
 
   const dependencies = getDependencies(packageJson, {
     includeDev: options.includeDev,
@@ -102,6 +104,12 @@ export async function analyzeProject(
   );
 
   const reactRelatedResults = results.filter(isReactRelatedPackage);
+  const overrideResult = applyOverridesToDependencies(
+    reactRelatedResults,
+    overrides,
+    targetReactVersion
+  );
+  const analyzedDependencies = overrideResult.dependencies;
   const warnings: AnalysisWarning[] = [];
 
   for (const result of results) {
@@ -137,14 +145,14 @@ export async function analyzeProject(
     }
   }
 
-  const peerConflicts = findPeerConflicts(reactRelatedResults);
+  const peerConflicts = findPeerConflicts(analyzedDependencies);
   const hasIncompatible =
-    reactRelatedResults.some(r => r.status === 'incompatible') ||
+    analyzedDependencies.some(r => r.status === 'incompatible') ||
     transitiveDependencies.some(dependency => dependency.status === 'incompatible') ||
     peerConflicts.length > 0;
-  const knownPackageNames = new Set(reactRelatedResults.map(result => result.name));
+  const knownPackageNames = new Set(analyzedDependencies.map(result => result.name));
   const hasUnknown =
-    reactRelatedResults.some(r => r.status === 'unknown') ||
+    analyzedDependencies.some(r => r.status === 'unknown') ||
     transitiveDependencies.some(dependency => dependency.status === 'unknown') ||
     warnings.some(warning => !knownPackageNames.has(warning.packageName));
 
@@ -155,9 +163,11 @@ export async function analyzeProject(
     nodeVersion: process.versions.node,
     frameworks: detectFrameworks(packageJson),
     lockfile: lockfile?.source ?? null,
-    dependencies: reactRelatedResults,
+    dependencies: analyzedDependencies,
     transitiveDependencies,
     peerConflicts,
+    overrides,
+    overrideWarnings: overrideResult.warnings,
     hasIncompatible,
     hasUnknown,
     warnings,

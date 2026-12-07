@@ -266,4 +266,38 @@ describe('analyzeProject', () => {
     });
     expect(result.warnings[0].message).toContain('HTTP 500');
   });
+
+  it('reads package manager overrides from the workspace root', async () => {
+    const root = await createTempDirectory();
+    const workspace = join(root, 'packages', 'app');
+    await writeJson(join(root, 'package.json'), {
+      name: 'monorepo',
+      overrides: {
+        'react-select': '5.8.0',
+      },
+    });
+    await writeJson(join(workspace, 'package.json'), {
+      name: 'app',
+      dependencies: {
+        react: '^19.2.0',
+      },
+    });
+
+    const result = await analyzeProject('19.2.0', {
+      includeDev: false,
+      includeOptional: false,
+      checkEngines: false,
+      projectPath: workspace,
+      overridesPath: root,
+    });
+
+    expect(result.overrides).toHaveLength(1);
+    expect(result.overrides?.[0]).toMatchObject({
+      packageName: 'react-select',
+      version: '5.8.0',
+      manager: 'npm',
+      source: join('..', '..', 'package.json'),
+    });
+    expect(result.overrideWarnings).toEqual([]);
+  });
 });

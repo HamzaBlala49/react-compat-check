@@ -120,6 +120,35 @@ describe('renderWorkspaceReport', () => {
     expect(output).toContain('unknown');
   });
 
+  it('renders root overrides and their warnings', () => {
+    const output = renderWorkspaceReport(
+      {
+        ...aggregate,
+        overrides: [
+          {
+            packageName: 'react-select',
+            version: '5.8.0',
+            manager: 'npm',
+            selector: 'react-select',
+            source: 'package.json',
+            scope: 'direct',
+          },
+        ],
+        overrideWarnings: [
+          {
+            packageName: 'react-select',
+            message: 'Override pins react-select to 5.8.0.',
+          },
+        ],
+      },
+      { width: 140 }
+    );
+
+    expect(output).toContain('Package manager overrides');
+    expect(output).toContain('react-select → 5.8.0');
+    expect(output).toContain('Override pins react-select to 5.8.0.');
+  });
+
   it('renders compact workspace lines', () => {
     const output = renderWorkspaceReport(aggregate, { compact: true });
 

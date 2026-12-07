@@ -60,7 +60,7 @@
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "react-compat-check",
-        "softwareVersion": "1.4.1",
+        "softwareVersion": "1.5.0",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
         "description": "Check React dependency compatibility and upgrade safely.",
@@ -185,7 +185,7 @@
         <div class="hero-copy reveal">
           <div class="eyebrow">
             <span class="status-dot" aria-hidden="true"></span>
-            <span>v1.4.1</span>
+            <span>v1.5.0</span>
             <span class="eyebrow-sep" aria-hidden="true"></span>
             <span>Node 18+</span>
             <span class="eyebrow-sep" aria-hidden="true"></span>
@@ -357,7 +357,8 @@
             <h3>Safe by default</h3>
             <p>
               Never silently jump to a release that does not support your target React version. Node
-              engine requirements and ambiguous metadata are surfaced before install.
+              engine requirements, ambiguous metadata, and package manager overrides that can block
+              a fix are surfaced before install.
             </p>
             <span class="feature-tag">Latest compatible, not just latest</span>
           </article>
@@ -407,7 +408,7 @@
             <h3>CI-ready JSON</h3>
             <p>
               Stable schema, warnings, companion details, transitive conflicts, peer conflicts,
-              manual-review reasons, and predictable exit codes.
+              override details, manual-review reasons, and predictable exit codes.
             </p>
             <span class="feature-tag">Automate with confidence</span>
           </article>
@@ -951,6 +952,16 @@
               reports transitive React peer conflicts with their dependency chain. Those conflicts
               are not auto-fixed; use <code>overrides</code>/<code>resolutions</code> or dedupe the
               graph.
+            </div>
+          </details>
+          <details>
+            <summary>Does it understand npm overrides and Yarn resolutions?</summary>
+            <div class="faq-answer">
+              Yes, read-only. The CLI reads npm <code>overrides</code>, Yarn
+              <code>resolutions</code>, pnpm overrides from <code>pnpm-workspace.yaml</code> or
+              <code>pnpm.overrides</code>, and shows them in the report and JSON. If an override pins
+              a package outside the suggested target, it warns that <code>--fix</code> may not
+              change the installed version. It does not modify overrides automatically.
             </div>
           </details>
           <details>

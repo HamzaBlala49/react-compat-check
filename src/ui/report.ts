@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import { mergeRequiredUpgrades } from '../utils/companions.js';
 import { buildAiReviewPrompt, getManualReviewItems } from '../utils/review.js';
+import { renderOverrideSection } from './overrides.js';
 import { symbols } from './theme.js';
 import type {
   AnalysisResult,
@@ -614,6 +615,16 @@ export function renderReport(result: AnalysisResult, options: ReportOptions = {}
     );
   }
 
+  const overrides = result.overrides ?? [];
+
+  if (overrides.length > 0) {
+    lines.push(
+      chalk.magenta(
+        `${overrides.length} package manager override${overrides.length === 1 ? '' : 's'} detected.`
+      )
+    );
+  }
+
   if ((result.transitiveDependencies?.length ?? 0) > 0 && transitiveConflicts.length === 0) {
     lines.push(
       chalk.dim(
@@ -791,6 +802,7 @@ export function renderReport(result: AnalysisResult, options: ReportOptions = {}
 
   renderTransitiveConflicts(lines, transitiveConflicts);
   renderPeerConflicts(lines, peerConflicts);
+  lines.push(...renderOverrideSection(overrides, result.overrideWarnings ?? [], width));
 
   if (result.warnings.length > 0) {
     lines.push('');

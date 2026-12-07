@@ -1,4 +1,5 @@
 import chalk from 'chalk';
+import { renderOverrideSection } from './overrides.js';
 import { symbols } from './theme.js';
 import type {
   DependencyAnalysis,
@@ -249,6 +250,10 @@ export function renderWorkspaceReport(
     lines.push('');
     lines.push(chalk.green(`${symbols.success} All workspaces are compatible.`));
   }
+
+  lines.push(
+    ...renderOverrideSection(aggregate.overrides ?? [], aggregate.overrideWarnings ?? [], width)
+  );
 
   if (aggregate.hasIncompatible) {
     lines.push('');

@@ -49,6 +49,7 @@ export { isTypeDefinitionPackage } from './utils/types-packages.js';
 export { readLockfileVersions, type LockfileVersions } from './utils/lockfile.js';
 export { scanTransitiveDependencies } from './utils/transitive.js';
 export { findPeerConflicts } from './utils/peer-conflicts.js';
+export { applyOverridesToDependencies, readPackageOverrides } from './utils/overrides.js';
 export {
   analyzeWorkspaces,
   detectWorkspaces,

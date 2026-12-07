@@ -6,6 +6,7 @@ import { readPackageJsonAtPath } from './package-parser.js';
 import type {
   AnalysisProgress,
   AnalyzeOptions,
+  OverrideWarning,
   PackageJson,
   WorkspaceAnalysis,
   WorkspacePackage,
@@ -276,6 +277,7 @@ export async function analyzeWorkspaces(
     const result = await analyzeProject(targetReactVersion, {
       ...options,
       projectPath: workspace.absolutePath,
+      overridesPath: options.overridesPath ?? rootPath,
       onProgress: progress => options.onWorkspaceProgress?.(workspace, progress),
     });
 
@@ -287,10 +289,37 @@ export async function analyzeWorkspaces(
     );
   }
 
+  const overrideSource = analyses.find(analysis => (analysis.result.overrides?.length ?? 0) > 0);
+  const overrides = overrideSource?.result.overrides
+    ? overrideSource.result.overrides.map(override => ({
+        ...override,
+        source:
+          relative(rootPath, resolve(overrideSource.workspace.absolutePath, override.source)) ||
+          'package.json',
+      }))
+    : [];
+  const overrideWarnings: OverrideWarning[] = [];
+  const seenOverrideWarnings = new Set<string>();
+
+  for (const analysis of analyses) {
+    for (const warning of analysis.result.overrideWarnings ?? []) {
+      const key = `${warning.packageName}\0${warning.message}`;
+
+      if (seenOverrideWarnings.has(key)) {
+        continue;
+      }
+
+      seenOverrideWarnings.add(key);
+      overrideWarnings.push(warning);
+    }
+  }
+
   return {
     rootPath,
     targetReactVersion,
     workspaces: analyses,
+    overrides,
+    overrideWarnings,
     hasIncompatible: analyses.some(analysis => analysis.result.hasIncompatible),
     hasUnknown: analyses.some(analysis => analysis.result.hasUnknown),
     warnings,

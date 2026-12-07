@@ -52,13 +52,31 @@ describe('buildWorkspacesJsonReport', () => {
             relativePath: 'apps/web',
             absolutePath: '/repo/apps/web',
           },
-          result: makeResult([
-            makeDependency({
-              name: 'react-select',
-              status: 'incompatible',
-              installedVersion: '5.8.0',
-            }),
-          ]),
+          result: {
+            ...makeResult([
+              makeDependency({
+                name: 'react-select',
+                status: 'incompatible',
+                installedVersion: '5.8.0',
+              }),
+            ]),
+            overrides: [
+              {
+                packageName: 'react-select',
+                version: '5.8.0',
+                manager: 'npm',
+                selector: 'react-select',
+                source: 'package.json',
+                scope: 'direct',
+              },
+            ],
+            overrideWarnings: [
+              {
+                packageName: 'react-select',
+                message: 'Override pins react-select to 5.8.0.',
+              },
+            ],
+          },
         },
         {
           workspace: {
@@ -92,6 +110,22 @@ describe('buildWorkspacesJsonReport', () => {
           },
         },
       ],
+      overrides: [
+        {
+          packageName: 'react-select',
+          version: '5.8.0',
+          manager: 'npm',
+          selector: 'react-select',
+          source: 'package.json',
+          scope: 'direct',
+        },
+      ],
+      overrideWarnings: [
+        {
+          packageName: 'react-select',
+          message: 'Override pins react-select to 5.8.0.',
+        },
+      ],
       hasIncompatible: true,
       hasUnknown: false,
       warnings: ['ui: nested-widget: conflict'],
@@ -111,13 +145,21 @@ describe('buildWorkspacesJsonReport', () => {
         incompatible: 1,
         unknown: 0,
         graphConflicts: 2,
+        overrideCount: 1,
+        overrideWarningCount: 1,
       },
     });
 
     const workspaces = report.workspaces as Array<Record<string, unknown>>;
     expect(workspaces.map(workspace => workspace.name)).toEqual(['web', 'ui']);
     expect(workspaces.map(workspace => workspace.path)).toEqual(['apps/web', 'packages/ui']);
+    expect(workspaces[0].summary).toMatchObject({
+      overrideCount: 1,
+      overrideWarningCount: 1,
+    });
     expect(workspaces[1].summary).toMatchObject({ graphConflicts: 2 });
+    expect(report.overrides).toHaveLength(1);
+    expect(report.overrideWarnings).toHaveLength(1);
     expect(report.warnings).toEqual(['ui: nested-widget: conflict']);
   });
 });
