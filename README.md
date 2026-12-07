@@ -919,7 +919,7 @@ npm run build
 npm run pack:check
 ```
 
-CI runs on Linux and Windows for pull requests, tests macOS on `main`, covers Node 18, 20, and 22, and publishes releases with npm provenance.
+CI runs on Linux and Windows for pull requests, tests macOS on `main`, covers Node 18, 20, and 22, and publishes releases with npm Trusted Publishing and provenance.
 
 ## Landing page
 
