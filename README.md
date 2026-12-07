@@ -1,8 +1,57 @@
-# react-compat-check
+<p align="center">
+  <a href="https://hamzablala49.github.io/react-compat-check/">
+    <img
+      src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/icon-512.png"
+      width="112"
+      alt="react-compat-check logo"
+    />
+  </a>
+</p>
 
-[![CI](https://github.com/HamzaBlala49/react-compat-check/actions/workflows/ci.yml/badge.svg)](https://github.com/HamzaBlala49/react-compat-check/actions/workflows/ci.yml)
-[![npm version](https://img.shields.io/npm/v/react-compat-check.svg)](https://www.npmjs.com/package/react-compat-check)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+<h1 align="center">react-compat-check</h1>
+
+<p align="center">
+  Pre-flight React dependency compatibility checks for single projects and monorepos.
+</p>
+
+<p align="center">
+  <a href="https://github.com/HamzaBlala49/react-compat-check/actions/workflows/ci.yml">
+    <img src="https://github.com/HamzaBlala49/react-compat-check/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
+  <a href="https://www.npmjs.com/package/react-compat-check">
+    <img src="https://img.shields.io/npm/v/react-compat-check.svg" alt="npm version" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT license" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-report.png">
+    <img
+      src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-report.png"
+      width="49%"
+      alt="Compatibility report with compatible and incompatible React packages"
+    />
+  </a>
+  <a href="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-workspace.png">
+    <img
+      src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-workspace.png"
+      width="49%"
+      alt="Workspace compatibility report with root package manager overrides"
+    />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-ai-prompt.png">
+    <img
+      src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/docs/assets/screenshot-ai-prompt.png"
+      width="100%"
+      alt="Manual review section with a copy-ready AI prompt"
+    />
+  </a>
+</p>
 
 A CLI tool to analyze React project dependencies and determine compatibility with a target React version.
 
@@ -11,11 +60,6 @@ React upgrades usually fail at the dependency layer before code migration starts
 It is a pre-flight check for dependencies, not a full migration tool. Use it before framework upgrade guides, codemods, and tests.
 
 [Landing page](https://hamzablala49.github.io/react-compat-check/) · [GitHub](https://github.com/HamzaBlala49/react-compat-check) · [npm](https://www.npmjs.com/package/react-compat-check)
-
-<p>
-  <img src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/assets/images/Screenshot_1.png" width="49%" />
-  <img src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/assets/images/Screenshot_2.png" width="49%" />
-</p>
 
 ## Highlights
 
@@ -395,10 +439,6 @@ AI review prompt (copy/paste):
 The prompt asks the AI assistant to check the official documentation, changelog, and release notes, recommend a target version, list companion upgrades, cite sources, and explicitly say when support is not documented. This avoids pretending that unverified compatibility is confirmed.
 
 Use `--no-ai-prompt` if you only want the warning and documentation links without the prompt. JSON output always includes `manualReview` and `aiReviewPrompt` for automation.
-
-<p>
-  <img src="https://raw.githubusercontent.com/HamzaBlala49/react-compat-check/main/assets/images/Screenshot_3.png" width="100%" />
-</p>
 
 ### Companion dependencies
 
