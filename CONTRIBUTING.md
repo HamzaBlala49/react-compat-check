@@ -112,6 +112,12 @@ test: cover override reporting
 
 Use the pull request template for the full checklist.
 
+## CI notes
+
+- Unit tests run on Linux, macOS, and Windows.
+- The dependency-review job is skipped until Dependency graph is enabled in repository settings and the repository variable `ENABLE_DEPENDENCY_REVIEW` is set to `true`.
+- Release publishing verifies that the GitHub tag matches `package.json` and uses npm provenance.
+
 ## Reporting bugs
 
 Open a GitHub issue with:

@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { renderWorkspaceReport } from './workspace-report.js';
+import { symbols } from './theme.js';
 import type {
   AnalysisResult,
   DependencyAnalysis,
@@ -145,7 +146,7 @@ describe('renderWorkspaceReport', () => {
     );
 
     expect(output).toContain('Package manager overrides');
-    expect(output).toContain('react-select → 5.8.0');
+    expect(output).toContain(`react-select ${symbols.arrow} 5.8.0`);
     expect(output).toContain('Override pins react-select to 5.8.0.');
   });
 
