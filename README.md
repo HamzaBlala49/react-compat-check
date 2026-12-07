@@ -51,6 +51,17 @@ pnpm dlx react-compat-check
 bunx react-compat-check
 ```
 
+## Examples
+
+Ready-to-run fixtures live in [`examples/`](examples/). They cover a single app, a deep transitive conflict, npm workspaces, Bun lockfiles, npm/Yarn/pnpm overrides, aliases, and every CLI flag.
+
+```bash
+npm run build
+bash examples/manual-test.sh
+```
+
+See [`examples/README.md`](examples/README.md) for the full manual checklist and expected output.
+
 ### Why not just `npm outdated`?
 
 `npm outdated` tells you what is newer. It does not tell you whether an update supports React 19, whether the latest release dropped React support, or whether companion packages need to move together. `react-compat-check` focuses on that compatibility layer.

@@ -31,7 +31,7 @@ export function createProgram(): Command {
     .option('--refresh', 'Ignore cached registry metadata and fetch fresh data', false)
     .option('--compact', 'Print one line per package instead of a table', false)
     .option('--no-ai-prompt', 'Hide the AI review prompt for packages needing manual review')
-    .option('--strict', 'Fail when unknown checks or warnings remain', false)
+    .option('--strict', 'Fail when unknown checks, warnings, or overrides remain', false)
     .option(
       '--include-prerelease',
       'Allow prerelease React versions and prerelease package targets',

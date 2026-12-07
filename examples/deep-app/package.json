@@ -1,0 +1,11 @@
+{
+  "name": "example-deep-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Installed tree where reactstrap pulls in a transitive React peer conflict.",
+  "dependencies": {
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "reactstrap": "9.2.0"
+  }
+}

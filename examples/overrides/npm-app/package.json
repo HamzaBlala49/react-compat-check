@@ -1,0 +1,16 @@
+{
+  "name": "example-npm-overrides",
+  "version": "1.0.0",
+  "private": true,
+  "description": "npm overrides that pin react-select and a transitive React copy.",
+  "dependencies": {
+    "react": "18.2.0",
+    "react-select": "5.8.0"
+  },
+  "overrides": {
+    "react-select": "5.8.0",
+    "chart-lib": {
+      "react": "18.2.0"
+    }
+  }
+}

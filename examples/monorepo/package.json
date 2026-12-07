@@ -1,0 +1,13 @@
+{
+  "name": "example-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "npm workspaces example with a root override that can block a workspace fix.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "overrides": {
+    "react-select": "5.8.0"
+  }
+}

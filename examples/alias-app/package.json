@@ -1,0 +1,10 @@
+{
+  "name": "example-alias-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "npm: alias that must be skipped by --fix.",
+  "dependencies": {
+    "react": "18.2.0",
+    "react-select": "npm:react-select@5.8.0"
+  }
+}
