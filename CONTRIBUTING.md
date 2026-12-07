@@ -114,8 +114,9 @@ Use the pull request template for the full checklist.
 
 ## CI notes
 
-- Unit tests run on Linux, macOS, and Windows.
-- The dependency-review job is skipped until Dependency graph is enabled in repository settings and the repository variable `ENABLE_DEPENDENCY_REVIEW` is set to `true`.
+- Pull requests run on Linux and Windows, with CLI tests on Node 18, 20, and 22.
+- macOS tests run on pushes to `main` through the separate macOS workflow.
+- Dependency review can be added after Dependency graph is enabled in repository settings.
 - Release publishing verifies that the GitHub tag matches `package.json` and uses npm provenance.
 
 ## Reporting bugs

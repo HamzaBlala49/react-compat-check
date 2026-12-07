@@ -911,7 +911,7 @@ npm run build
 npm run pack:check
 ```
 
-CI runs on Linux, macOS, and Windows with Node 18, 20, and 22, reviews dependency changes when Dependency graph is enabled, and publishes releases with npm provenance.
+CI runs on Linux and Windows for pull requests, tests macOS on `main`, covers Node 18, 20, and 22, and publishes releases with npm provenance.
 
 ## Landing page
 

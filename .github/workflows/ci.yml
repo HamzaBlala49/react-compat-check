@@ -146,35 +146,6 @@ jobs:
       - name: Test CLI version
         run: node dist/index.js --version
 
-  test-macos:
-    name: Node 20 on macOS
-    if: github.event_name == 'push'
-    runs-on: macos-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      - name: Run unit tests
-        run: npm test
-
-      - name: Test CLI help
-        run: node dist/index.js --help
-
-      - name: Test CLI version
-        run: node dist/index.js --version
-
   test-cli:
     name: CLI on Node ${{ matrix.node-version }}
     runs-on: ubuntu-latest
@@ -208,20 +179,4 @@ jobs:
       - name: Test CLI version
         run: node dist/index.js --version
 
-  # Enable this after turning on Dependency graph in repository settings and
-  # setting the repository variable ENABLE_DEPENDENCY_REVIEW=true.
-  dependency-review:
-    name: Dependency review
-    if: github.event_name == 'pull_request' && vars.ENABLE_DEPENDENCY_REVIEW == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
 
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: high
