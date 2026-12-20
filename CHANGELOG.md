@@ -4,9 +4,16 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
-### Planned
+## [1.5.0] - 2026-12-20
 
-- Promote `1.5.0-beta.0` to stable after beta validation.
+First stable release since `1.0.2`. Includes all changes from `1.5.0-beta.0`, plus final release hardening.
+
+### Changed
+
+- Version is now `1.5.0`.
+- Release publishing uses npm Trusted Publishing (OIDC) with Node 24 and automatic provenance; no long-lived `NPM_TOKEN` is required.
+- Normalized the `bin` path in `package.json` for clean npm publishing.
+- Updated README and landing page for the stable release.
 
 ## [1.5.0-beta.0] - 2026-12-07
 
@@ -50,4 +57,5 @@ See [Limitations and scope](README.md#limitations-and-scope) for the complete li
 - Private registries, npm aliases, and git/tarball ranges are not fully supported.
 - Security and license audits are out of scope.
 
+[1.5.0]: https://github.com/HamzaBlala49/react-compat-check/releases/tag/v1.5.0
 [1.5.0-beta.0]: https://github.com/HamzaBlala49/react-compat-check/releases/tag/v1.5.0-beta.0
